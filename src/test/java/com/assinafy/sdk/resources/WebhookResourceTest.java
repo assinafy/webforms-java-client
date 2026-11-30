@@ -432,6 +432,7 @@ class WebhookResourceTest {
         RecordedRequest req = server.takeRequest();
         assertThat(req.getMethod()).isEqualTo("POST");
         assertThat(req.getPath()).isEqualTo("/accounts/other/webhooks/endpoints/ep1/secret/rotate");
+        assertThat(req.getBody().readUtf8()).isEqualTo("{\"keep_previous\":false}");
     }
 
     @Test

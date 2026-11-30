@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-11-30
+
+### Added
+- `documents.cancel` cancels a document out for signature or held for identity review and keeps it, its files
+  and its history.
+- Document upload accepts Word (`.doc`, `.docx`) and OpenDocument (`.odt`) files, which the API converts to PDF.
+- `ApiException.getErrors()` lists the field-level refusals of a response as `FieldError` records.
+- `ScheduledSend.nextAttemptAt()` reports when a send held back by the daily signer email limit is retried.
+
+### Fixed
+- `assignments.whatsappNotifications` reads the ISO 8601 `sent_at` the API returns; `getSentAt()` still returns
+  Unix seconds.
+- `WebhookVerifier` accepts events whose `payload` is an empty array, and response objects the API sends as `[]`
+  read as null.
+- `documents.waitUntilReady` returns for documents in `pending_identity_review` or `certificating`.
+- `assignments.sign` sends the empty array a virtual assignment takes.
+- OAuth token, revoke and protected-resource metadata requests carry no workspace API key or bearer token.
+- `oauth.exchangeAuthorizationCode` rejects a token response without an access token.
+- Authorization URLs default to the authorization server of the configured API environment.
+- An HTTPS base URL whose host starts with `127.` no longer allows cleartext connections.
+- Envelope creation rejects `sign_as` and per-document credit ceilings, and envelope renames are validated.
+
+### Deprecated
+- `ConfirmSignerDataPayload.setFullName` and `setGovernmentId`: the API ignores them; update the contact with
+  `signers.update`.
+- `signerSelf.downloadDocument(signerId, documentId, artifactName)` without a signer access code.
+
+### Removed
+- `client.auth` and its models (`AuthenticationResult`, `MfaMethods`, `TotpEnrollment`, `SocialLoginPayload`,
+  `EmailResponse`, `ApiKeyResponse`): login, two-factor login and enrollment, social login, password reset and
+  change, and API-key management. Integrations authenticate with an API key or an OAuth application.
+
+### Changed
+- Every client shares one connection pool and dispatcher.
+- Jackson 2.21.9 on the 2.21 LTS line.
+
 ## [2.11.0] - 2026-11-24
 
 ### Added
@@ -364,8 +400,7 @@
 - `AssinafyClientOptions.maxRetries` rejects a negative value instead of silently treating it as zero.
 
 ### Tooling
-- Added the `sandbox-live` GitHub Actions workflow (manual dispatch, `sandbox` environment) mirroring the
-  GitLab `sandbox:live` job, and scoped CI `push` builds to the default branch and version tags so a pull
+- Added the `sandbox-live` GitHub Actions workflow (manual dispatch, `sandbox` environment), and scoped CI `push` builds to the default branch and version tags so a pull
   request builds once.
 - Reproducible-build timestamp updated to the release date.
 
@@ -459,7 +494,7 @@ were corrected.
   separately.
 - GitHub Actions bumped and re-pinned to commit SHAs: `actions/checkout` v6.0.3 → **v7.0.0**,
   `actions/setup-java` v5.2.0 → **v5.6.0** (in both `ci.yml` and `release.yml`). Least-privilege permissions,
-  the JDK 21 + 25 matrix, concurrency, and the GitLab CI mirror are unchanged.
+  the JDK 21 + 25 matrix, and concurrency are unchanged.
 - Reproducible-build timestamp updated to the 2.0.0 release date.
 
 ### Test Suite
@@ -468,7 +503,7 @@ were corrected.
 ## [1.5.1] - 2026-06-05
 
 ### Changed
-- Dependency maintenance (Dependabot), all verified green on JDK 21 + 25:
+- Dependency maintenance (Dependabot), on JDK 21 + 25:
   - JUnit Jupiter 5.11.4 → 6.1.0 (test scope; JUnit 6 requires Java 17+, satisfied by the Java 21 baseline)
   - Jackson Databind 2.18.2 → 2.22.0
   - AssertJ 3.27.3 → 3.27.7
@@ -522,8 +557,7 @@ were corrected.
   **21 + 25** matrix (was a single JDK 25 job that never exercised the bytecode floor). `DocumentPage`/
   `TemplatePage` dimensions are now `int` (the API returns integers).
 - **GitHub Actions:** actions pinned to commit SHAs, build matrix added, least-privilege permissions kept.
-  Added Dependabot, a tag-triggered `release.yml` (GitHub Packages, `packages: write`), and a `.gitlab-ci.yml`
-  for GitLab→GitHub mirror parity.
+  Added Dependabot and a tag-triggered `release.yml` (GitHub Packages, `packages: write`).
 - **pom.xml:** `distributionManagement` (GitHub Packages), a `release` profile that attaches `-sources`/
   `-javadoc` jars, `maven-enforcer-plugin` (JDK 21+/Maven 3.8+), reproducible-build timestamp, SCM/developer
   metadata, and refreshed dependencies (Jackson 2.18.2, JUnit 5.11.4, AssertJ 3.27.3, Surefire 3.5.2). Added a

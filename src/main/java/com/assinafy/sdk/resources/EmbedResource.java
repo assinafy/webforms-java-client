@@ -102,9 +102,8 @@ public final class EmbedResource extends BaseResource {
      * @return single-use bearer URL; never log it
      */
     public EmbedSession createSession(String documentId, String assignmentId, String signerId) {
-        return httpPost("/documents/" + requireId(documentId, "Document ID") + "/assignments/"
-                + requireId(assignmentId, "Assignment ID") + "/signers/" + requireId(signerId, "Signer ID")
-                + "/embed-sessions", null, EmbedSession.class);
+        return httpPost(signerPath(documentId, assignmentId, signerId) + "/embed-sessions", null,
+                EmbedSession.class);
     }
 
     /**
@@ -120,7 +119,7 @@ public final class EmbedResource extends BaseResource {
                 parentOrigin == null ? Map.of() : Map.of("parent_origin", parentOrigin), EmbedSessionExchange.class);
     }
 
-    private String path(String accountId) { return "/accounts/" + accountId(accountId) + "/embed-origins"; }
+    private String path(String accountId) { return accountPath(accountId) + "/embed-origins"; }
 
     private static void validateOrigin(String origin) {
         requireValue(origin, "Embed origin");

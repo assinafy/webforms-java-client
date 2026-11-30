@@ -2,7 +2,8 @@
 
 *Português · [Read in English](README.en.md)*
 
-Cliente Java 25 para as 157 operações de produção/staging da [API Assinafy](https://api.assinafy.com.br/v1/docs). O nome
+Cliente Java 25 para as operações da [API Assinafy](https://api.assinafy.com.br/v1/docs) feitas com API key ou OAuth;
+login, senhas, dois fatores e API keys ficam no app Assinafy. O nome
 `webforms` é histórico; novas integrações também devem considerar `com.assinafy:assinafy-sdk`.
 
 A documentação detalhada de operações, requests e responses está em
@@ -17,12 +18,12 @@ O SDK exige Java 25+, Maven 3.9.16+ quando usado com Maven e TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.11.0</version>
+    <version>2.12.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.11.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.12.0'
 ```
 
 O Maven Central não exige credenciais de repositório. O guia de instalação cobre GitHub Packages e Gradle
@@ -49,7 +50,7 @@ leituras seguras que recebem 429/503; uploads e mutações são enviados uma ún
 
 ## Fluxo completo de assinatura
 
-Envie um PDF (máximo de 25 MB/2.000 páginas), aguarde os metadados e, opcionalmente, salve os termos contratuais.
+Envie um PDF ou DOC/DOCX/ODT (vira PDF; até 25 MB/2.000 páginas), aguarde os metadados e salve termos opcionais.
 
 ```java
 DocumentDetails document = client.documents.upload(new File("contrato.pdf"));
@@ -116,7 +117,7 @@ devolvidos, além do valor em string. A assinatura com certificado termina no na
 material de certificado. Consulte o status ou processe webhooks idempotentemente e baixe o artefato final.
 
 ```java
-DocumentDetails current = client.documents.details(document.getId());
+DocumentDetails current = client.documents.details(document.getId()); // interromper: documents.cancel(id)
 byte[] signedPdf = client.documents.download(document.getId(), "certificated");
 byte[] qualifiedPdf = client.documents.download(document.getId(), "pades"); // só DigitalCertificate
 ```
@@ -131,13 +132,13 @@ Cadastro de origens e criação de sessão exigem API key ou sessão do usuário
 `requestCertifiedCopy` envia um novo link ao contato original da assinatura.
 Veja [payloads e fluxos completos](docs/EXAMPLES.md#envelopes-and-embedded-signing).
 
-Em staging, agende assignments/envelopes com `schedule`; gerencie-os com `client.scheduledSends`.
-Staging também oferece observadores, capacidades e histórico; veja os [payloads](docs/API_REFERENCE.md#scheduled-sends-watchers-and-delivery-history).
+Agende assignments/envelopes com `schedule` e gerencie-os com `client.scheduledSends`. Observadores, capacidades de
+assinatura e histórico de entrega estão nos [payloads](docs/API_REFERENCE.md#scheduled-sends-watchers-and-delivery-history).
 
 ## Webhooks assinados
 
 URLs novas ou alteradas precisam usar HTTPS; URLs HTTP legadas continuam disponíveis para consulta/exclusão
-exatas. Guarde o segredo da criação imediatamente, pois respostas de listagem/consulta/atualização não o trazem.
+exatas. Guarde já o segredo da criação ou da atualização que ativa a assinatura; consultas não o trazem.
 
 ```java
 WebhookEndpoint endpoint = client.webhooks.createEndpoint(new WebhookEndpointPayload()

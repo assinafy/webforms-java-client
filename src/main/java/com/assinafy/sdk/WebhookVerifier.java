@@ -2,6 +2,7 @@ package com.assinafy.sdk;
 
 import com.assinafy.sdk.exceptions.ValidationException;
 import com.assinafy.sdk.models.WebhookEvent;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import javax.crypto.Mac;
@@ -37,7 +38,9 @@ public final class WebhookVerifier {
 
     private static final String SECRET_PREFIX = "whsec_";
     private static final String HMAC = "HmacSHA256";
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    /** Event payloads that record nothing arrive as {@code []}, which reads as a null map. */
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .configure(DeserializationFeature.ACCEPT_EMPTY_ARRAY_AS_NULL_OBJECT, true);
 
     private final SecretKeySpec key;
     private final Clock clock;

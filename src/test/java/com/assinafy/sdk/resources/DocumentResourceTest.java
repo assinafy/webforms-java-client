@@ -1,5 +1,6 @@
 package com.assinafy.sdk.resources;
 
+import com.assinafy.sdk.exceptions.ApiException;
 import com.assinafy.sdk.exceptions.ValidationException;
 import com.assinafy.sdk.models.DocumentDetails;
 import com.assinafy.sdk.models.DocumentListItem;
@@ -548,6 +549,32 @@ class DocumentResourceTest {
     }
 
     @Test
+    void cancel_putsToCancelRouteAndReturnsTheKeptDocument() throws Exception {
+        server.enqueue(okJson(Map.of("id", "doc-1", "status", "rejected_by_user")));
+
+        DocumentDetails d = resource.cancel("doc-1");
+
+        RecordedRequest req = server.takeRequest();
+        assertThat(req.getMethod()).isEqualTo("PUT");
+        assertThat(req.getPath()).isEqualTo("/documents/doc-1/cancel");
+        assertThat(req.getBody().size()).isZero();
+        assertThat(d.getStatus()).isEqualTo("rejected_by_user");
+        assertThatThrownBy(() -> resource.cancel("../x")).isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void cancel_surfacesTheConflictCode() {
+        server.enqueue(new MockResponse().setResponseCode(409).setHeader("Content-Type", "application/json")
+                .setBody("{\"status\":409,\"code\":\"EnvelopeOpen\",\"message\":\"open\",\"data\":null}"));
+
+        assertThatThrownBy(() -> resource.cancel("doc-1"))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatusCode()).isEqualTo(409);
+                    assertThat(e.getCode()).isEqualTo("EnvelopeOpen");
+                });
+    }
+
+    @Test
     void rename_validatesName() {
         assertThatThrownBy(() -> resource.rename("doc-1", " "))
                 .isInstanceOf(ValidationException.class);
@@ -585,6 +612,29 @@ class DocumentResourceTest {
         String body = req.getBody().readUtf8();
         assertThat(body).contains("name=\"file\"");
         assertThat(body).contains("filename=\"sample.pdf\"");
+    }
+
+    @Test
+    void upload_sendsWordAndOpenDocumentFilesWithTheirMediaType() throws Exception {
+        Map<String, String> types = Map.of(
+                "terms.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "terms.doc", "application/msword",
+                "terms.ODT", "application/vnd.oasis.opendocument.text");
+        for (Map.Entry<String, String> type : types.entrySet()) {
+            server.enqueue(okJson(Map.of("id", "doc-1", "status", "uploaded")));
+            resource.upload("bytes".getBytes(), type.getKey());
+            String body = server.takeRequest().getBody().readUtf8();
+            assertThat(body).contains("filename=\"" + type.getKey() + "\"")
+                    .contains("Content-Type: " + type.getValue());
+        }
+    }
+
+    @Test
+    void waitUntilReady_returnsForEveryPostProcessingStatus() throws Exception {
+        for (String status : List.of("pending_identity_review", "certificating", "certificated")) {
+            server.enqueue(okJson(Map.of("id", "doc-1", "status", status)));
+            assertThat(resource.waitUntilReady("doc-1", 1000, 10).getStatus()).isEqualTo(status);
+        }
     }
 
     @Test
@@ -652,7 +702,7 @@ class DocumentResourceTest {
                 .setHeader("Content-Type", "application/json"));
 
         assertThatThrownBy(() -> resource.download("doc-1", "certificated"))
-                .isInstanceOf(com.assinafy.sdk.exceptions.ApiException.class)
+                .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Artefato não está disponível.");
     }
 
@@ -666,7 +716,7 @@ class DocumentResourceTest {
         try {
             resource.statuses();
             throw new AssertionError("expected ApiException");
-        } catch (com.assinafy.sdk.exceptions.ApiException e) {
+        } catch (ApiException e) {
             assertThat(e.getStatusCode()).isEqualTo(429);
             assertThat(e.getRetryAfterSeconds()).isEqualTo(30);
         }
@@ -682,7 +732,7 @@ class DocumentResourceTest {
         try {
             resource.statuses();
             throw new AssertionError("expected ApiException");
-        } catch (com.assinafy.sdk.exceptions.ApiException e) {
+        } catch (ApiException e) {
             assertThat(e.getRetryAfterSeconds()).isEqualTo(42);
         }
     }
@@ -698,7 +748,7 @@ class DocumentResourceTest {
         try {
             resource.statuses();
             throw new AssertionError("expected ApiException");
-        } catch (com.assinafy.sdk.exceptions.ApiException e) {
+        } catch (ApiException e) {
             assertThat(e.getStatusCode()).isEqualTo(400);
             assertThat(e.getRetryAfterSeconds()).isNull();
         }
@@ -713,7 +763,7 @@ class DocumentResourceTest {
         try {
             resource.statuses();
             throw new AssertionError("expected ApiException");
-        } catch (com.assinafy.sdk.exceptions.ApiException e) {
+        } catch (ApiException e) {
             assertThat(e.getStatusCode()).isEqualTo(500);
             assertThat(e.getMessage()).isEqualTo("Backend failed");
         }
@@ -726,7 +776,7 @@ class DocumentResourceTest {
         try {
             resource.statuses();
             throw new AssertionError("expected ApiException");
-        } catch (com.assinafy.sdk.exceptions.ApiException e) {
+        } catch (ApiException e) {
             assertThat(e.getStatusCode()).isEqualTo(503);
         }
     }
@@ -739,7 +789,7 @@ class DocumentResourceTest {
         try {
             resource.statuses();
             throw new AssertionError("expected ApiException");
-        } catch (com.assinafy.sdk.exceptions.ApiException e) {
+        } catch (ApiException e) {
             assertThat(e.getStatusCode()).isEqualTo(302);
         }
     }
@@ -752,7 +802,7 @@ class DocumentResourceTest {
                 .setHeader("Content-Type", "application/json"));
 
         assertThatThrownBy(() -> resource.delete("doc-1"))
-                .isInstanceOf(com.assinafy.sdk.exceptions.ApiException.class)
+                .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Forbidden");
     }
 
@@ -764,7 +814,7 @@ class DocumentResourceTest {
                 .setHeader("Content-Type", "application/json"));
 
         assertThatThrownBy(() -> resource.download("doc-1", "certificated"))
-                .isInstanceOf(com.assinafy.sdk.exceptions.ApiException.class)
+                .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Artefato não está disponível.");
     }
 
@@ -775,7 +825,7 @@ class DocumentResourceTest {
                 .setHeader("Content-Type", "application/problem+json"));
 
         assertThatThrownBy(() -> resource.download("doc-1", "certificated"))
-                .isInstanceOf(com.assinafy.sdk.exceptions.ApiException.class)
+                .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Expected a binary response");
     }
 

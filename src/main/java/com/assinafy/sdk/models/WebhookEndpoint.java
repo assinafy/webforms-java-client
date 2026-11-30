@@ -17,7 +17,8 @@ import java.util.List;
  * @param signingEnabled wire {@code signing_enabled}: whether deliveries carry a {@code webhook-signature}
  * @param createdAt wire {@code created_at} ISO-8601 timestamp
  * @param updatedAt wire {@code updated_at} ISO-8601 timestamp
- * @param secret signing secret returned only when creating a signed endpoint; null in list/view responses
+ * @param secret signing secret, returned once by the create or update that enables signing; null in list and
+ *        view responses
  * @param resource resource discriminator, normally {@code activity_event_subscription}
  * @param held wire {@code is_held}: whether delivery is paused after repeated failures
  * @param heldSince wire {@code held_since} Unix timestamp, or null while delivery runs

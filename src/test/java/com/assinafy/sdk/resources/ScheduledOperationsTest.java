@@ -9,7 +9,6 @@ import com.assinafy.sdk.models.CreateEnvelopePayload;
 import com.assinafy.sdk.models.EnvelopeDocumentPayload;
 import com.assinafy.sdk.models.OAuthAuthorizationRequest;
 import com.assinafy.sdk.models.SignerRef;
-import com.assinafy.sdk.models.TotpEnrollment;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.mockwebserver.MockResponse;
@@ -64,7 +63,8 @@ class ScheduledOperationsTest {
     void scheduledAssignmentPreservesCreationValuesAndParsesFullResponse() throws Exception {
         ok("""
                 {"resource":"scheduled_send","id":"job","type":"assignment","document_ids":["doc"],
-                 "status":"pending","send_at":"2027-01-01T12:00:00Z","assignment_id":null,"envelope_id":null,
+                 "status":"pending","send_at":"2027-01-01T12:00:00Z","next_attempt_at":"2027-01-02T00:00:00Z",
+                 "assignment_id":null,"envelope_id":null,
                  "failure_reason":null,"created_at":"2026-12-31T12:00:00Z","processed_at":null}
                 """);
         var result = client.assignments.schedule("doc", new CreateAssignmentPayload().setMethod("virtual")
@@ -80,6 +80,7 @@ class ScheduledOperationsTest {
         assertThat(result.id()).isEqualTo("job");
         assertThat(result.documentIds()).containsExactly("doc");
         assertThat(result.sendAt()).isEqualTo("2027-01-01T12:00:00Z");
+        assertThat(result.nextAttemptAt()).isEqualTo("2027-01-02T00:00:00Z");
         assertThat(result.assignmentId()).isNull();
         assertThat(result.processedAt()).isNull();
     }
@@ -220,7 +221,5 @@ class ScheduledOperationsTest {
                     .setState("state").setCodeVerifier(OAuthResource.generateCodeVerifier())
                     .setAuthorizationEndpoint(endpoint))).isInstanceOf(ValidationException.class);
         }
-        assertThat(new TotpEnrollment("id", "test-secret", "otpauth://totp/test-secret").toString())
-                .doesNotContain("test-secret", "otpauth");
     }
 }

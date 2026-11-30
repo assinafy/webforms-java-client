@@ -105,7 +105,7 @@ public final class SignerResource extends BaseResource {
     }
 
     private Signer createValidated(CreateSignerPayload payload, String accountId) {
-        return httpPost("/accounts/" + accountId + "/signers", normalisePayload(payload), Signer.class);
+        return httpPost(accountPath(accountId) + "/signers", normalisePayload(payload), Signer.class);
     }
 
     /**
@@ -116,9 +116,8 @@ public final class SignerResource extends BaseResource {
      * @return signer details
      */
     public Signer get(String signerId, String accountId) {
-        String id = accountId(accountId);
         String sid = requireId(signerId, "Signer ID");
-        return httpGet("/accounts/" + id + "/signers/" + sid, Signer.class);
+        return httpGet(accountPath(accountId) + "/signers/" + sid, Signer.class);
     }
 
     /**
@@ -141,9 +140,8 @@ public final class SignerResource extends BaseResource {
      * @return signer page and response-header pagination metadata
      */
     public PaginatedResult<Signer> list(Map<String, String> params, String accountId) {
-        String id = accountId(accountId);
-        return httpGetList("/accounts/" + id + "/signers",
-                params != null ? params : Map.of(), Signer.class);
+        return httpGetList(accountPath(accountId) + "/signers",
+                params, Signer.class);
     }
 
     /**
@@ -178,7 +176,6 @@ public final class SignerResource extends BaseResource {
      * @return updated signer
      */
     public Signer update(String signerId, UpdateSignerPayload payload, String accountId) {
-        String id = accountId(accountId);
         String sid = requireId(signerId, "Signer ID");
         if (payload == null) {
             throw new ValidationException("Signer update payload is required");
@@ -186,7 +183,7 @@ public final class SignerResource extends BaseResource {
         if (payload.getEmail() != null && !payload.getEmail().isEmpty()) {
             requireEmail(payload.getEmail(), "Signer email");
         }
-        return httpPut("/accounts/" + id + "/signers/" + sid, normaliseUpdatePayload(payload), Signer.class);
+        return httpPut(accountPath(accountId) + "/signers/" + sid, normaliseUpdatePayload(payload), Signer.class);
     }
 
     /**
@@ -208,9 +205,8 @@ public final class SignerResource extends BaseResource {
      * @param accountId account override, or {@code null} for the client default
      */
     public void delete(String signerId, String accountId) {
-        String id = accountId(accountId);
         String sid = requireId(signerId, "Signer ID");
-        httpDelete("/accounts/" + id + "/signers/" + sid);
+        httpDelete(accountPath(accountId) + "/signers/" + sid);
     }
 
     /**

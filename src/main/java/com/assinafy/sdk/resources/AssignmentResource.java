@@ -151,23 +151,19 @@ public final class AssignmentResource extends BaseResource {
     }
 
     /**
-     * {@code POST /documents/{documentId}/assignments/{assignmentId}} — sign a document for the
-     * collect-method flow. {@code entries} is an array of {@code {itemId, fieldId, pageId, value}} objects.
-     * The API returns an empty envelope payload on success; failure cases are surfaced as exceptions.
+     * {@code POST /documents/{documentId}/assignments/{assignmentId}} — sign the document. For a
+     * {@code collect} assignment, {@code entries} is an array of {@code {itemId, fieldId, pageId, value}}
+     * objects; a {@code virtual} assignment ignores the body, so pass an empty list (or {@code null}) and the SDK
+     * sends {@code []}. Failures are surfaced as exceptions.
      *
      * @param documentId required document identifier
      * @param assignmentId required assignment identifier
      * @param signerAccessCode required signer access code
-     * @param entries one or more collect-field values
+     * @param entries collect-field values, or an empty list / {@code null} for a virtual assignment
      */
     public void sign(String documentId, String assignmentId, String signerAccessCode, List<?> entries) {
-        String docId = requireId(documentId, "Document ID");
-        String asgId = requireId(assignmentId, "Assignment ID");
-        if (entries == null || entries.isEmpty()) {
-            throw new ValidationException("At least one sign entry is required");
-        }
-        httpPostVoid("/documents/" + docId + "/assignments/" + asgId,
-                entries, signerAccessCodeQuery(signerAccessCode));
+        httpPostVoid(assignmentPath(documentId, assignmentId),
+                entries != null ? entries : List.of(), signerAccessCodeQuery(signerAccessCode));
     }
 
     /**
@@ -177,7 +173,7 @@ public final class AssignmentResource extends BaseResource {
      * @param documentId required document identifier
      * @param assignmentId required assignment identifier
      * @param signerAccessCode required signer access code
-     * @param entries one or more collect-field values
+     * @param entries collect-field values, or an empty list for a virtual assignment
      */
     public void signEntries(String documentId, String assignmentId, String signerAccessCode,
             List<AssignmentSignEntry> entries) {
@@ -195,10 +191,9 @@ public final class AssignmentResource extends BaseResource {
      */
     public void decline(String documentId, String assignmentId, String signerAccessCode,
             String declineReason) {
-        String docId = requireId(documentId, "Document ID");
-        String asgId = requireId(assignmentId, "Assignment ID");
+        String path = assignmentPath(documentId, assignmentId) + "/reject";
         requireDeclineReason(declineReason);
-        httpPutVoid("/documents/" + docId + "/assignments/" + asgId + "/reject",
+        httpPutVoid(path,
                 Map.of("decline_reason", declineReason),
                 signerAccessCodeQuery(signerAccessCode));
     }
@@ -217,15 +212,13 @@ public final class AssignmentResource extends BaseResource {
      * @return updated assignment
      */
     public Assignment resetExpiration(String documentId, String assignmentId, String expiresAt) {
-        String docId = requireId(documentId, "Document ID");
-        String asgId = requireId(assignmentId, "Assignment ID");
+        String path = assignmentPath(documentId, assignmentId) + "/reset-expiration";
         if (expiresAt != null && expiresAt.isBlank()) {
             throw new ValidationException("expires_at must be a valid ISO-8601 timestamp or null");
         }
         Map<String, Object> body = new HashMap<>();
         body.put("expires_at", expiresAt);
-        return httpPut("/documents/" + docId + "/assignments/" + asgId + "/reset-expiration",
-                body, Assignment.class);
+        return httpPut(path, body, Assignment.class);
     }
 
     /**
@@ -250,12 +243,7 @@ public final class AssignmentResource extends BaseResource {
      * @return resend result
      */
     public ResendResult resendNotification(String documentId, String assignmentId, String signerId) {
-        String docId = requireId(documentId, "Document ID");
-        String asgId = requireId(assignmentId, "Assignment ID");
-        String sid = requireId(signerId, "Signer ID");
-        return httpPut(
-                "/documents/" + docId + "/assignments/" + asgId + "/signers/" + sid + "/resend",
-                null, ResendResult.class);
+        return httpPut(signerPath(documentId, assignmentId, signerId) + "/resend", null, ResendResult.class);
     }
 
     /**
@@ -269,12 +257,8 @@ public final class AssignmentResource extends BaseResource {
      * @return resend credit estimate
      */
     public ResendCostEstimate estimateResendCost(String documentId, String assignmentId, String signerId) {
-        String docId = requireId(documentId, "Document ID");
-        String asgId = requireId(assignmentId, "Assignment ID");
-        String sid = requireId(signerId, "Signer ID");
-        return httpPost(
-                "/documents/" + docId + "/assignments/" + asgId + "/signers/" + sid + "/estimate-resend-cost",
-                null, ResendCostEstimate.class);
+        return httpPost(signerPath(documentId, assignmentId, signerId) + "/estimate-resend-cost", null,
+                ResendCostEstimate.class);
     }
 
     /**
@@ -285,9 +269,7 @@ public final class AssignmentResource extends BaseResource {
      * @return recorded WhatsApp notifications, never {@code null}
      */
     public List<WhatsappNotification> whatsappNotifications(String documentId, String assignmentId) {
-        String docId = requireId(documentId, "Document ID");
-        String asgId = requireId(assignmentId, "Assignment ID");
-        return orEmpty(httpGet("/documents/" + docId + "/assignments/" + asgId + "/whatsapp-notifications",
+        return orEmpty(httpGet(assignmentPath(documentId, assignmentId) + "/whatsapp-notifications",
                 new TypeReference<List<WhatsappNotification>>() {}));
     }
 
@@ -352,9 +334,7 @@ public final class AssignmentResource extends BaseResource {
     }
 
     private String identityVerificationPath(String documentId, String assignmentId, String signerId) {
-        return "/documents/" + requireId(documentId, "Document ID")
-                + "/assignments/" + requireId(assignmentId, "Assignment ID")
-                + "/signers/" + requireId(signerId, "Signer ID") + "/identity-verification";
+        return signerPath(documentId, assignmentId, signerId) + "/identity-verification";
     }
 
     private static Map<String, Object> buildPayload(CreateAssignmentPayload payload, boolean estimate) {

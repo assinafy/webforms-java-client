@@ -394,4 +394,30 @@ class OAuthResourceTest {
         assertThat(metadata.getScopesSupported()).containsExactly("documents:read", "documents:write");
         assertThat(metadata.getBearerMethodsSupported()).containsExactly("header");
     }
+
+    @Test
+    void exchangeRejectsATokenResponseWithoutAnAccessToken() throws Exception {
+        server.enqueue(json(200, Map.of("token_type", "Bearer")));
+
+        assertThatThrownBy(() -> resource.exchangeAuthorizationCode("app", null, "code", REDIRECT_URI, VERIFIER))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("no access token");
+        assertThat(server.getRequestCount()).isEqualTo(1);
+    }
+
+    @Test
+    void authorizationUrlDefaultsToTheEnvironmentsAuthorizationServer() {
+        OAuthAuthorizationRequest request = new OAuthAuthorizationRequest("app", REDIRECT_URI)
+                .setScopes(List.of("documents:read")).setState("state").setCodeVerifier(VERIFIER);
+
+        String production = new OAuthResource(new OkHttpClient(), "https://api.assinafy.com.br/v1")
+                .authorizationUrl(request);
+        String sandbox = new OAuthResource(new OkHttpClient(), "https://sandbox.assinafy.com.br/v1")
+                .authorizationUrl(request);
+
+        assertThat(HttpUrl.get(production).host()).isEqualTo("auth.assinafy.com.br");
+        assertThat(HttpUrl.get(production).queryParameter("resource")).isEqualTo("https://api.assinafy.com.br");
+        assertThat(HttpUrl.get(sandbox).host()).isEqualTo("auth-sandbox.assinafy.com.br");
+        assertThat(HttpUrl.get(sandbox).queryParameter("resource")).isEqualTo("https://sandbox.assinafy.com.br");
+    }
 }

@@ -168,6 +168,15 @@ class ExtendedOperationsTest {
         assertThatThrownBy(() -> client.envelopes.create(payload)).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> client.envelopes.update("env", new UpdateEnvelopePayload()))
                 .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.envelopes.update("env", new UpdateEnvelopePayload().setName(null)))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.envelopes.update("env", new UpdateEnvelopePayload().setName("a<b")))
+                .isInstanceOf(ValidationException.class);
+        var witness = envelope();
+        witness.getSigners().getFirst().setSignAs("Witness");
+        assertThatThrownBy(() -> client.envelopes.create(witness)).isInstanceOf(ValidationException.class);
+        var ceiling = envelope().setDocuments(List.of(document().setMaxTotalCredits(java.math.BigDecimal.ONE)));
+        assertThatThrownBy(() -> client.envelopes.create(ceiling)).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> client.envelopes.create(envelope(), "bad\r\nHeader: x"))
                 .isInstanceOf(ValidationException.class);
         assertThat(server.getRequestCount()).isZero();

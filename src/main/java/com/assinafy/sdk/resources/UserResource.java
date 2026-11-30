@@ -70,7 +70,7 @@ public final class UserResource extends BaseResource {
      * @return user-wide document KPI rows, never {@code null}
      */
     public List<DocumentStatsRow> stats(Map<String, String> params) {
-        return orEmpty(httpGet("/users/self/stats", params != null ? params : Map.of(),
+        return orEmpty(httpGet("/users/self/stats", params,
                 new TypeReference<List<DocumentStatsRow>>() {}));
     }
 

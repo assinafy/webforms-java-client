@@ -2,7 +2,8 @@
 
 *[Leia em português](README.md) · English*
 
-Java 25 client for all 157 production/staging operations in the [Assinafy API](https://api.assinafy.com.br/v1/docs). The
+Java 25 client for the [Assinafy API](https://api.assinafy.com.br/v1/docs) operations an API key or OAuth app uses;
+login, passwords, two-factor setup and API keys stay in the Assinafy app. The
 `webforms` name is historical; new integrations should also consider `com.assinafy:assinafy-sdk`.
 
 Detailed operation, request, and response documentation lives in [API_REFERENCE.md](docs/API_REFERENCE.md),
@@ -17,12 +18,12 @@ The SDK requires Java 25+, Maven 3.9.16+ when using Maven, and TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.11.0</version>
+    <version>2.12.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.11.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.12.0'
 ```
 
 Maven Central needs no repository credentials. GitHub Packages and Gradle Kotlin DSL are covered in the
@@ -49,7 +50,7 @@ API, OAuth, retry, and rate-limit details.
 
 ## End-to-end signing flow
 
-Upload a PDF (maximum 25 MB/2,000 pages), wait for metadata, and optionally attach tracked contract terms.
+Upload a PDF or DOC/DOCX/ODT (converted to PDF; 25 MB/2,000 pages max), wait for metadata, then add optional terms.
 
 ```java
 DocumentDetails document = client.documents.upload(new File("contract.pdf"));
@@ -116,7 +117,7 @@ page IDs plus its string value. Certificate signing is completed in the browser,
 material in the SDK. Poll status or consume signed webhooks idempotently, then download the final artifact.
 
 ```java
-DocumentDetails current = client.documents.details(document.getId());
+DocumentDetails current = client.documents.details(document.getId()); // to stop it: documents.cancel(id)
 byte[] signedPdf = client.documents.download(document.getId(), "certificated");
 byte[] qualifiedPdf = client.documents.download(document.getId(), "pades"); // DigitalCertificate only
 ```
@@ -131,13 +132,13 @@ Origin registration and session creation require an API key or user session. Aft
 `requestCertifiedCopy` delivers a new link to the original signing contact.
 See [complete payloads and flows](docs/EXAMPLES.md#envelopes-and-embedded-signing).
 
-On staging, schedule assignments/envelopes with `schedule`, then manage them through `client.scheduledSends`.
-Staging also supports watchers, signer capacities and delivery history; see the [payload catalog](docs/API_REFERENCE.md#scheduled-sends-watchers-and-delivery-history).
+Schedule assignments/envelopes with `schedule`, then manage them through `client.scheduledSends`. Watchers, signer
+capacities and delivery history are in the [payload catalog](docs/API_REFERENCE.md#scheduled-sends-watchers-and-delivery-history).
 
 ## Signed webhooks
 
 New or changed endpoint URLs must use HTTPS; legacy stored HTTP URLs remain available for exact lookup/deletion.
-Store a creation secret immediately because list/view/update responses omit it.
+Store the secret from creation (or an update enabling signing) at once: list/view responses omit it.
 
 ```java
 WebhookEndpoint endpoint = client.webhooks.createEndpoint(new WebhookEndpointPayload()

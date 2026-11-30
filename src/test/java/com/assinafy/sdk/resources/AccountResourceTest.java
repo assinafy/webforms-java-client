@@ -167,6 +167,14 @@ class AccountResourceTest {
     }
 
     @Test
+    void uploadLogoRejectsASuccessStatusWithoutAJsonEnvelope() {
+        server.enqueue(new MockResponse().setBody("<html>ok</html>").setHeader("Content-Type", "text/html"));
+
+        assertThatThrownBy(() -> resource.uploadLogo(new byte[] {(byte) 0x89, 0x50}, "logo.png"))
+                .isInstanceOf(com.assinafy.sdk.exceptions.NetworkException.class);
+    }
+
+    @Test
     void validatesAccountPayloadBranchesBeforeAnyRequest() {
         assertThatThrownBy(() -> resource.create(new AccountPayload(" ")))
                 .isInstanceOf(ValidationException.class)

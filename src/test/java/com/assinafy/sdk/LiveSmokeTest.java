@@ -430,7 +430,7 @@ class LiveSmokeTest {
 
     @Test
     @Order(21)
-    @DisplayName("Accounts, current user, and API-key read endpoints return typed payloads")
+    @DisplayName("Accounts and current-user read endpoints return typed payloads")
     void accountAndUserReads() {
         AssinafyClient client = client();
 
@@ -438,7 +438,6 @@ class LiveSmokeTest {
         assertThat(client.accounts.get().getId()).isEqualTo(ACCOUNT_ID);
         assertThat(client.accounts.getTheme().getAccountName()).isNotBlank();
         assertThat(client.users.getSelf().getEmail()).isNotBlank();
-        assertThat(client.auth.getApiKey()).isNotNull();
     }
 
     @Test
@@ -630,22 +629,6 @@ class LiveSmokeTest {
             assertThat(updated.getGovernmentId()).isEqualTo("52998224725");
         } finally {
             client.signers.delete(signer.getId());
-        }
-    }
-
-    @Test
-    @Order(30)
-    @EnabledIfEnvironmentVariable(named = "ASSINAFY_LIVE_EMAILS", matches = "(?i)true")
-    @DisplayName("Password-reset request returns the approved test email")
-    void passwordResetRequest() {
-        String email = secondTestEmail();
-        try {
-            assertThat(client().auth.requestPasswordReset(email).getEmail()).isEqualToIgnoringCase(email);
-        } catch (ApiException e) {
-            if (e.getStatusCode() == 404 && "Usuário não localizado.".equals(e.getMessage())) {
-                Assumptions.assumeTrue(false, "The approved password-reset address is not a sandbox user");
-            }
-            throw e;
         }
     }
 

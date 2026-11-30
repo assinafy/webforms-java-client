@@ -78,5 +78,5 @@ public final class ScheduledSendResource extends BaseResource {
      */
     public ScheduledSend sendNow(String scheduledSendId) { return sendNow(scheduledSendId, null); }
 
-    private String path(String accountId) { return "/accounts/" + accountId(accountId) + "/scheduled-sends"; }
+    private String path(String accountId) { return accountPath(accountId) + "/scheduled-sends"; }
 }

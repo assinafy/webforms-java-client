@@ -24,6 +24,13 @@ class WebhookVerifierTest {
     private static final String BODY = "{\"test\": 2432232314}";
     private static final String SIGNATURE = "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=";
 
+    private static String sign(String id, String timestamp, String body) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(Base64.getDecoder().decode(SECRET.substring(6)), "HmacSHA256"));
+        return "v1," + Base64.getEncoder().encodeToString(
+                mac.doFinal((id + "." + timestamp + "." + body).getBytes(StandardCharsets.UTF_8)));
+    }
+
     private static WebhookVerifier verifierAt(long epochSecond) {
         return new WebhookVerifier(SECRET, Clock.fixed(Instant.ofEpochSecond(epochSecond), ZoneOffset.UTC));
     }
@@ -72,10 +79,7 @@ class WebhookVerifierTest {
     @Test
     void rejectsTimestampsWhoseDistanceOverflowsALong() throws Exception {
         String timestamp = Long.toString(1614265330L + Long.MIN_VALUE);
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(Base64.getDecoder().decode(SECRET.substring(6)), "HmacSHA256"));
-        String signature = "v1," + Base64.getEncoder().encodeToString(
-                mac.doFinal((ID + "." + timestamp + "." + BODY).getBytes(StandardCharsets.UTF_8)));
+        String signature = sign(ID, timestamp, BODY);
 
         assertThatThrownBy(() -> verifierAt(1614265330).verify(ID, timestamp, signature, BODY))
                 .isInstanceOf(ValidationException.class).hasMessageContaining("tolerance");
@@ -98,10 +102,7 @@ class WebhookVerifierTest {
                  "subject":{"type":"Signer","id":"s1"},"object":{"type":"Document","id":"d1"},
                  "account_id":"acc"}""";
         String timestamp = "1790000000";
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(Base64.getDecoder().decode(SECRET.substring(6)), "HmacSHA256"));
-        String signature = "v1," + Base64.getEncoder().encodeToString(
-                mac.doFinal(("msg_1." + timestamp + "." + body).getBytes(StandardCharsets.UTF_8)));
+        String signature = sign("msg_1", timestamp, body);
 
         WebhookEvent event = verifierAt(1790000010).verify("msg_1", timestamp, signature,
                 body.getBytes(StandardCharsets.UTF_8));
@@ -114,5 +115,22 @@ class WebhookVerifierTest {
         assertThat(event.origin()).containsEntry("user-agent", "Mozilla/5.0");
         assertThat(event.subject()).containsEntry("type", "Signer");
         assertThat(event.object()).containsEntry("type", "Document");
+    }
+
+    @Test
+    void readsAnEmptyArrayPayloadAsNull() throws Exception {
+        String body = """
+                {"id":1,"event":"document_expired","message":null,"payload":[],"origin":null,
+                 "created_at":1790000000,"subject":{"type":"Document","id":"d1"},
+                 "object":{"type":"Document","id":"d1"},"account_id":"acc"}""";
+        String timestamp = "1790000000";
+        String signature = sign("msg_2", timestamp, body);
+
+        WebhookEvent event = verifierAt(1790000010).verify("msg_2", timestamp, signature,
+                body.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(event.event()).isEqualTo("document_expired");
+        assertThat(event.payload()).isNull();
+        assertThat(event.subject()).containsEntry("type", "Document");
     }
 }

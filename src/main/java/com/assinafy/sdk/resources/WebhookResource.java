@@ -16,7 +16,6 @@ import okhttp3.OkHttpClient;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.HashMap;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -50,8 +49,7 @@ public final class WebhookResource extends BaseResource {
      * @return webhook endpoints, never {@code null}
      */
     public List<WebhookEndpoint> listEndpoints(String accountId) {
-        String id = accountId(accountId);
-        return orEmpty(httpGet("/accounts/" + id + "/webhooks/endpoints",
+        return orEmpty(httpGet(accountPath(accountId) + "/webhooks/endpoints",
                 new TypeReference<List<WebhookEndpoint>>() {}));
     }
 
@@ -74,8 +72,7 @@ public final class WebhookResource extends BaseResource {
      */
     public List<WebhookEndpoint> listEndpointsByUrl(String url, String accountId) {
         requireWebhookUrl(url, false);
-        String id = accountId(accountId);
-        return orEmpty(httpGet("/accounts/" + id + "/webhooks/endpoints", Map.of("url", url),
+        return orEmpty(httpGet(accountPath(accountId) + "/webhooks/endpoints", Map.of("url", url),
                 new TypeReference<List<WebhookEndpoint>>() {}));
     }
 
@@ -106,8 +103,7 @@ public final class WebhookResource extends BaseResource {
         requireWebhookUrl(payload.getUrl(), true);
         requireEmail(payload.getEmail(), "Webhook email");
         requireEvents(payload.getEvents());
-        String id = accountId(accountId);
-        return httpPost("/accounts/" + id + "/webhooks/endpoints", payload, WebhookEndpoint.class);
+        return httpPost(accountPath(accountId) + "/webhooks/endpoints", payload, WebhookEndpoint.class);
     }
 
     /**
@@ -143,8 +139,9 @@ public final class WebhookResource extends BaseResource {
 
     /**
      * {@code PUT /accounts/{account_id}/webhooks/endpoints/{endpoint_id}} — change only the fields set on the
-     * payload. Enabling signing generates a secret when the endpoint has none; disabling it discards the
-     * secret. A changed URL must use HTTPS.
+     * payload. Enabling signing generates a secret when the endpoint has none and returns it once in
+     * {@link WebhookEndpoint#secret()}: store it immediately. Disabling signing discards the secret. A changed
+     * URL must use HTTPS.
      *
      * @param endpointId required endpoint identifier
      * @param payload fields to change; at least one must be set
@@ -203,7 +200,7 @@ public final class WebhookResource extends BaseResource {
      */
     public void deleteEndpointByUrl(String url, String accountId) {
         requireWebhookUrl(url, false);
-        httpDelete("/accounts/" + accountId(accountId) + "/webhooks/endpoints",
+        httpDelete(accountPath(accountId) + "/webhooks/endpoints",
                 new TypeReference<Object>() {}, Map.of("url", url));
     }
 
@@ -251,7 +248,7 @@ public final class WebhookResource extends BaseResource {
      * @return new signing secret
      */
     public String rotateEndpointSecret(String endpointId, String accountId) {
-        return secret(httpPost(endpointPath(endpointId, accountId) + "/secret/rotate", null, JsonNode.class));
+        return rotateEndpointSecret(endpointId, false, accountId).secret();
     }
 
     /**
@@ -281,7 +278,6 @@ public final class WebhookResource extends BaseResource {
         requireEmail(payload.getEmail(), "Webhook email");
         requireEvents(payload.getEvents());
 
-        String id = accountId(accountId);
         boolean active = payload.getActive() == null || payload.getActive();
 
         Map<String, Object> body = new LinkedHashMap<>();
@@ -290,7 +286,7 @@ public final class WebhookResource extends BaseResource {
         body.put("events", payload.getEvents());
         body.put("is_active", active);
 
-        return httpPut("/accounts/" + id + "/webhooks/subscriptions", body, WebhookSubscription.class);
+        return httpPut(accountPath(accountId) + "/webhooks/subscriptions", body, WebhookSubscription.class);
     }
 
     /**
@@ -337,8 +333,7 @@ public final class WebhookResource extends BaseResource {
      * @return workspace subscription, including the inactive/default representation
      */
     public WebhookSubscription getSubscription(String accountId) {
-        String id = accountId(accountId);
-        return httpGet("/accounts/" + id + "/webhooks/subscriptions", WebhookSubscription.class);
+        return httpGet(accountPath(accountId) + "/webhooks/subscriptions", WebhookSubscription.class);
     }
 
     /**
@@ -360,8 +355,7 @@ public final class WebhookResource extends BaseResource {
      * @return inactive subscription
      */
     public WebhookSubscription inactivate(String accountId) {
-        String id = accountId(accountId);
-        return httpPut("/accounts/" + id + "/webhooks/inactivate", null, WebhookSubscription.class);
+        return httpPut(accountPath(accountId) + "/webhooks/inactivate", null, WebhookSubscription.class);
     }
 
     /**
@@ -394,9 +388,8 @@ public final class WebhookResource extends BaseResource {
      * @return webhook-dispatch page
      */
     public PaginatedResult<WebhookDispatch> listDispatches(ListDispatchesParams params, String accountId) {
-        String id = accountId(accountId);
         Map<String, String> queryParams = buildDispatchQueryParams(params);
-        return httpGetList("/accounts/" + id + "/webhooks", queryParams, WebhookDispatch.class);
+        return httpGetList(accountPath(accountId) + "/webhooks", queryParams, WebhookDispatch.class);
     }
 
     /**
@@ -428,9 +421,8 @@ public final class WebhookResource extends BaseResource {
      * @return updated dispatch record
      */
     public WebhookDispatch retryDispatch(String dispatchId, String accountId) {
-        String id = accountId(accountId);
         String did = requireId(dispatchId, "Dispatch ID");
-        return httpPost("/accounts/" + id + "/webhooks/" + did + "/retry", null, WebhookDispatch.class);
+        return httpPost(accountPath(accountId) + "/webhooks/" + did + "/retry", null, WebhookDispatch.class);
     }
 
     /**
@@ -445,8 +437,7 @@ public final class WebhookResource extends BaseResource {
     }
 
     private String endpointPath(String endpointId, String accountId) {
-        String id = accountId(accountId);
-        return "/accounts/" + id + "/webhooks/endpoints/" + requireId(endpointId, "Webhook endpoint ID");
+        return accountPath(accountId) + "/webhooks/endpoints/" + requireId(endpointId, "Webhook endpoint ID");
     }
 
     private static String secret(JsonNode data) {
@@ -483,18 +474,14 @@ public final class WebhookResource extends BaseResource {
     }
 
     private Map<String, String> buildDispatchQueryParams(ListDispatchesParams params) {
-        Map<String, String> result = new HashMap<>();
-        if (params == null) return result;
-        if (params.getPage() != null) result.put("page", String.valueOf(params.getPage()));
-        if (params.getPerPage() != null) result.put("per-page", String.valueOf(params.getPerPage()));
-        if (params.getEndpointId() != null && !params.getEndpointId().isBlank()) {
-            result.put("endpoint_id", params.getEndpointId());
-        }
-        if (params.getEvent() != null && !params.getEvent().isBlank()) result.put("event", params.getEvent());
-        if (params.getDelivered() != null) result.put("delivered", String.valueOf(params.getDelivered()));
-        if (params.getFrom() != null) result.put("from", String.valueOf(params.getFrom()));
-        if (params.getTo() != null) result.put("to", String.valueOf(params.getTo()));
-        return result;
+        if (params == null) return Map.of();
+        return queryParams("page", params.getPage(), "per-page", params.getPerPage(),
+                "endpoint_id", nonBlank(params.getEndpointId()), "event", nonBlank(params.getEvent()),
+                "delivered", params.getDelivered(), "from", params.getFrom(), "to", params.getTo());
+    }
+
+    private static String nonBlank(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     /**

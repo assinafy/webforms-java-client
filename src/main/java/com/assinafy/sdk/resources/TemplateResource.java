@@ -30,9 +30,8 @@ public final class TemplateResource extends BaseResource {
      * @return template page
      */
     public PaginatedResult<TemplateListItem> list(Map<String, String> params, String accountId) {
-        String id = accountId(accountId);
-        return httpGetList("/accounts/" + id + "/templates",
-                params != null ? params : Map.of(), TemplateListItem.class);
+        return httpGetList(accountPath(accountId) + "/templates",
+                params, TemplateListItem.class);
     }
 
     /**
@@ -65,9 +64,8 @@ public final class TemplateResource extends BaseResource {
      * @return full template details
      */
     public TemplateDetails get(String templateId, String accountId) {
-        String id = accountId(accountId);
         String tmplId = requireId(templateId, "Template ID");
-        return httpGet("/accounts/" + id + "/templates/" + tmplId, TemplateDetails.class);
+        return httpGet(accountPath(accountId) + "/templates/" + tmplId, TemplateDetails.class);
     }
 
     /**

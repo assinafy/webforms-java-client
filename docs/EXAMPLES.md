@@ -1,7 +1,7 @@
 # Examples
 
 Worked end-to-end examples for the SDK. The [API reference](API_REFERENCE.md) contains the complete
-157-operation production/staging matrix and centralized request/response payload definitions.
+operation matrix and centralized request/response payload definitions.
 
 ## Response envelope
 
@@ -41,12 +41,12 @@ AssinafyClient client = new AssinafyClient(new AssinafyClientOptions()
     .setApiKey(System.getenv("ASSINAFY_API_KEY"))
     .setAccountId(System.getenv("ASSINAFY_ACCOUNT_ID")));
 
-// Using the sandbox (recommended during development)
-AssinafyClient sandbox = new AssinafyClient(new AssinafyClientOptions()
-    .setApiKey("k_sandbox")
-    .setAccountId("acc_sandbox")
-    .setBaseUrl("https://sandbox.assinafy.com.br/v1")
-    .setMaxRetries(2));     // optional: retry safe reads on HTTP 429/503; mutations are never replayed
+// Optional: another API environment, and retries of safe reads on HTTP 429/503 (mutations are never replayed)
+AssinafyClient configured = new AssinafyClient(new AssinafyClientOptions()
+    .setApiKey(System.getenv("ASSINAFY_API_KEY"))
+    .setAccountId(System.getenv("ASSINAFY_ACCOUNT_ID"))
+    .setBaseUrl(System.getenv("ASSINAFY_BASE_URL"))   // null keeps the production default
+    .setMaxRetries(2));
 
 // Factory methods
 AssinafyClient c1 = AssinafyClient.create("api-key", "account-id");
@@ -100,90 +100,6 @@ Notification preferences use these 13 case-sensitive boolean JSON keys: `Documen
 `DocumentExpirationReset`, `DocumentProcessingFailed`, `TemplateProcessingFailed`, and
 `SignerWhatsappFailed`, plus `ContractRenewalNotice`, `ContractExpiring`, `ContractExpired`, and
 `ContractRenewed`. A PUT merges non-null values and returns the complete map.
-
-## Authentication
-
-```java
-AuthenticationResult session = client.auth.login("user@example.com", "password");
-```
-
-Request `POST /login`:
-
-```json
-{ "email": "user@example.com", "password": "password" }
-```
-
-Response `data`:
-
-```json
-{
-  "access_token": "eyJhbGciOiJIUzI1...",
-  "user": { "id": "62d6...", "email": "user@example.com", "name": "User" },
-  "accounts": [ { "id": "acc_xxx", "name": "Workspace", "roles": ["owner"],
-                    "is_delete_allowed": false, "created_at": "2026-08-20T12:00:00Z" } ]
-}
-```
-
-### Two-factor authentication
-
-A login for a user with two-factor authentication answers with a challenge instead of a session:
-
-```json
-{ "mfa_token": "<single-use challenge, valid for 5 minutes>" }
-```
-
-```java
-if (session.getMfaToken() != null) {
-    // POST /authentication/mfa/verify — { "mfa_token": "...", "code": "123456" }
-    session = client.auth.verifyMfa(session.getMfaToken(), "123456");   // or a recovery code ABCD-EFGH-JKMN
-}
-
-// The remaining calls run as the authenticated user.
-AssinafyClient tokenClient = new AssinafyClient(
-    new AssinafyClientOptions().setToken(session.getAccessToken()));
-TotpEnrollment enrollment = tokenClient.auth.startTotpEnrollment("My phone"); // POST /users/self/mfa/totp
-// data: { "id": "a1b2...", "secret": "GEZDGNBV...", "provisioning_uri": "otpauth://totp/...?issuer=Assinafy&secret=..." }
-
-List<String> recoveryCodes = tokenClient.auth.confirmTotpEnrollment(  // PUT /users/self/mfa/totp/confirm
-    enrollment.id(), "123456", null, null);
-// Request: { "id": "a1b2...", "code": "123456" }. Replacing a confirmed method also needs
-// "password" or "reauth_code". data: { "recovery_codes": ["ABCD-EFGH-JKMN", ...] }
-
-MfaMethods methods = tokenClient.auth.listMfaMethods();               // GET /users/self/mfa
-// data: { "methods": [ { "id": "a1b2...", "type": "Totp", "label": "My phone",
-//         "confirmed_at": "2026-09-09T14:21:03Z", "last_used_at": "2026-09-09T18:02:44Z" } ],
-//         "recovery_codes_remaining": 8 }
-
-List<String> fresh = tokenClient.auth.regenerateRecoveryCodes("password", null); // POST /users/self/mfa/recovery-codes
-// Request: { "password": "..." } or { "code": "123456" }. data: { "recovery_codes": [ ...ten codes ] }
-
-boolean stillEnabled = tokenClient.auth.removeMfaMethod(methods.methods().get(0).id(), null, "123456");
-// DELETE /users/self/mfa/{id} with { "password": "..." } or { "code": "..." }; data: { "is_mfa_enabled": false }
-```
-
-```java
-// Social login — POST /authentication/social-login
-client.auth.socialLogin(new SocialLoginPayload("google", googleToken, true));
-// Request: { "provider": "google", "token": "<google-token>", "has_accepted_terms": true }
-
-// Link a social provider to the authenticated user — POST /auth/link-social-login
-client.auth.linkSocialLogin("google", googleToken);
-// Request: { "provider": "google", "token": "<google-token>" }   (no has_accepted_terms, unlike social-login)
-
-// Use the bearer session for key rotation so the client does not retain a key it just revoked.
-ApiKeyResponse masked  = tokenClient.auth.getApiKey();      // GET /users/api-keys
-ApiKeyResponse created = tokenClient.auth.createApiKey("password"); // POST /users/api-keys
-tokenClient.auth.deleteApiKey();                            // DELETE /users/api-keys
-
-// Authenticated change-password remains on the bearer client.
-tokenClient.auth.changePassword("user@example.com", "old", "new"); // PUT /authentication/change-password
-
-// Reset routes are public; token is OPTIONAL in resetPassword and omitted when supplied out-of-band.
-AssinafyClient publicClient = new AssinafyClient(new AssinafyClientOptions());
-publicClient.auth.requestPasswordReset("user@example.com");         // PUT /authentication/request-password-reset
-publicClient.auth.resetPassword("user@example.com", resetToken, "new"); // PUT /authentication/reset-password
-publicClient.auth.resetPassword("user@example.com", null, "new");       // token omitted from the body
-```
 
 ## OAuth — acting in someone else's workspace
 
@@ -403,9 +319,11 @@ by this API.
 ```java
 DocumentDetails doc = client.documents.upload(new File("contract.pdf"));
 DocumentDetails doc2 = client.documents.upload(pdfBytes, "contract.pdf");
+DocumentDetails doc3 = client.documents.upload(new File("terms.docx")); // .doc, .docx and .odt become PDF
 ```
 
-Request: `multipart/form-data` with a single `file` part (`application/pdf`, max 25 MB and 2,000 pages).
+Request: `multipart/form-data` with a single `file` part (a PDF, or a `.doc`, `.docx` or `.odt` file the API
+converts to PDF; max 25 MB and 2,000 pages). The converted document keeps the name with a `.pdf` extension.
 Response `data`:
 
 ```json
@@ -581,6 +499,18 @@ System.out.printf("Signed: %d/%d (%.1f%%)%n",
 // Delete only after documents.statuses() marks the current status deletable:
 // client.documents.delete(doc.getId());
 ```
+
+### Cancel — `PUT /documents/{documentId}/cancel`
+
+```java
+DocumentDetails cancelled = client.documents.cancel(doc.getId());   // status: "rejected_by_user"
+```
+
+Cancels a document in `pending_signature` or `pending_identity_review` and keeps it, its files and its history.
+The request has no body; `data` is the cancelled document. Signers and the owner are notified. A document whose
+signers have all signed answers 409 `DocumentClosed`; a document inside an open envelope answers 409
+`EnvelopeOpen` (cancel the envelope or remove the document from it). `documents.delete` runs the same
+cancellation before deleting.
 
 ## Tracked Contracts
 
@@ -885,6 +815,10 @@ ResendCostEstimate resendCost = client.assignments.estimateResendCost(doc.getId(
 
 // GET .../assignments/{asg}/whatsapp-notifications
 List<WhatsappNotification> notifications = client.assignments.whatsappNotifications(doc.getId(), assignment.getId());
+// data: [ { "sent_at": "2026-11-14T20:49:54Z", "header": "Documento para assinatura: contrato.pdf",
+//           "body": "...", "buttons": [ { "text": "Abrir documento" } ],
+//           "phone_number": "+5548999990000", "signer_id": "signer-id" } ]
+// getSentAt() returns the send time in Unix seconds.
 ```
 
 ### Signer-facing (authorised via `signer-access-code` query param)
@@ -893,6 +827,8 @@ List<WhatsappNotification> notifications = client.assignments.whatsappNotificati
 // POST .../assignments/{asg}  — submit collect-method field values (entries is a JSON array)
 client.assignments.signEntries(documentId, assignmentId, signerAccessCode, List.of(
     new AssignmentSignEntry("item-1", "field-1", "page-1", "John Doe")));
+// A virtual assignment ignores the body: the SDK sends [] for an empty list or null.
+client.assignments.sign(documentId, assignmentId, signerAccessCode, List.of());
 
 // Mutually exclusive alternative (do not run after signEntries): PUT .../assignments/{asg}/reject
 // client.assignments.decline(documentId, assignmentId, signerAccessCode, "Not happy with clause 3");
@@ -1027,7 +963,8 @@ Request:
 }
 ```
 
-Creation response `data` (`secret` is omitted by `listEndpoints`, `getEndpoint`, and `updateEndpoint`):
+Creation response `data` (`secret` appears only here and in an `updateEndpoint` that turns signing on;
+`listEndpoints`, `getEndpoint` and other updates omit it):
 
 ```json
 {
@@ -1276,12 +1213,10 @@ PaginatedResult<DocumentDetails> found = client.signerSelf.searchDocuments(signe
 PaginatedResult<DocumentDetails> asWorkspace = client.signerSelf.listDocumentsAsWorkspace(signerId, Map.of());
 PaginatedResult<DocumentDetails> foundAsWorkspace = client.signerSelf.searchDocumentsAsWorkspace(signerId, "invoice");
 
-// GET /signers/{id}/documents/{docId}/download/{artifact}
-// This artifact route is public in the current API contract.
-byte[] copy = client.signerSelf.downloadDocument(signerId, documentId, "pades");
-// Optional overload sends signer-access-code with the artifact request.
-byte[] authorizedCopy = client.signerSelf.downloadDocument(
-    signerId, documentId, "original", signerAccessCode);
+// GET /signers/{id}/documents/{docId}/download/original?signer-access-code=...
+// A signer access code downloads only the original PDF; the signed copy arrives through the
+// certified-copy token (downloadCertifiedCopy).
+byte[] original = client.signerSelf.downloadDocument(signerId, documentId, "original", signerAccessCode);
 
 // PUT /signers/documents/sign-multiple    — { "document_ids": ["..."] }
 client.signerSelf.signMultiple(signerAccessCode, List.of(doc1.getId(), doc2.getId()));
@@ -1327,7 +1262,10 @@ try {
     System.err.println("Validation: " + e.getMessage());
 } catch (ApiException e) {
     // API returned an error (HTTP non-2xx or an error envelope) — includes server-side 400 validation errors
-    System.err.println("API " + e.getStatusCode() + ": " + e.getMessage());
+    System.err.println("API " + e.getStatusCode() + " " + e.getCode() + ": " + e.getMessage());
+    for (ApiException.FieldError field : e.getErrors()) {   // field-level refusals, empty when none
+        System.err.println("  " + field.field() + " " + field.code() + ": " + field.message());
+    }
     System.err.println("Body: " + e.getResponseBody());
     if (e.getOAuthError() != null) {
         // RFC 6749 code: invalid_grant, invalid_client, invalid_target, unsupported_grant_type,
@@ -1337,7 +1275,8 @@ try {
     // X-Rate-Limit-Limit / -Remaining / -Reset of the failed response, or null when absent.
     System.err.println("Rate limit " + e.getRateLimitRemaining() + "/" + e.getRateLimitLimit()
             + ", resets in " + e.getRateLimitReset() + "s");
-    if (e.getStatusCode() == 429 && e.getRetryAfterSeconds() != null) {
+    // FreePlanEmailLimit is a daily cap whose Retry-After can be hours away: reschedule instead of sleeping.
+    if (e.getStatusCode() == 429 && e.getRetryAfterSeconds() != null && !"FreePlanEmailLimit".equals(e.getCode())) {
         try {
             Thread.sleep(e.getRetryAfterSeconds() * 1000L); // honor Retry-After, or set options.maxRetries
         } catch (InterruptedException interrupted) {
@@ -1610,7 +1549,7 @@ before `previousSecretExpiresAt()`. OAuth apps may rotate and test with `webhook
 an existing secret. Test delivery works for paused/inactive endpoints without lifting the pause; it carries
 null payload/origin and no secret. Inspect the attempt's delivery result before treating the receiver as ready.
 
-## Scheduled sends and observers (staging)
+## Scheduled sends and observers
 
 Scheduling stores the complete create request without sending now. Use whole-second, timezone-qualified
 `send_at` between one hour and ninety days from now; expiration must be at least two hours after that.
@@ -1708,7 +1647,7 @@ not evidence of the signer reading or signing the document.
 ## OAuth environment resource identifiers
 
 Use metadata from your configured API environment and the authorization endpoint from its trusted issuer's
-discovery document. Staging's canonical resource may differ from the hostname used for API requests.
+discovery document. An environment's canonical resource may differ from the hostname used for API requests.
 Persist the chosen resource alongside state and verifier so the callback uses the exact same value.
 
 ```java
@@ -1723,7 +1662,6 @@ OAuthTokens tokens = client.oauth.exchangeAuthorizationCode(
     clientId, clientSecret, code, redirectUri, verifier, resource);
 ```
 
-The authorization URL and token form both send `resource=<canonical-resource>`. Production defaults remain
-`https://api.assinafy.com.br`. Staging publishes resource `https://api.elated-rosettes.stage.assinafy.com.br`
-and issuer `https://auth.frosty-treacle.stage.assinafy.com.br`; use that issuer for callback validation.
+The authorization URL and token form both send `resource=<canonical-resource>`. Production uses resource
+`https://api.assinafy.com.br` and issuer `https://auth.assinafy.com.br`; validate the callback against that issuer.
 The token response and refresh/revocation rules remain those in the OAuth section above.

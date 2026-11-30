@@ -64,6 +64,15 @@ class SignerSelfResourceTest {
                     () -> resource.getIdentityVerification(code),
                     () -> resource.startIdentityVerification(code, true),
                     () -> resource.getSign(code),
+                    () -> resource.getSign(code, true, "envelope", "doc-1"),
+                    () -> resource.verifyWhatsapp("123456", code),
+                    () -> resource.getTheme(code),
+                    () -> resource.downloadLogo(code),
+                    () -> resource.requestCertifiedCopy(code),
+                    () -> resource.requestCertifiedCopy(code, "doc-1"),
+                    () -> resource.uploadSignature(code, PNG, "signature", true),
+                    () -> resource.getCurrentDocument("signer-1", code, "envelope"),
+                    () -> resource.listDocuments("signer-1", code, Map.of("envelope_id", "env-1")),
                     () -> resource.acceptTerms(code),
                     () -> resource.verifyEmail("123456", code),
                     () -> resource.confirmSignerData("doc-1", code, new ConfirmSignerDataPayload()),
@@ -211,22 +220,20 @@ class SignerSelfResourceTest {
     }
 
     @Test
-    void confirmSignerData_putsSpecFieldsAndReturnsSigner() throws Exception {
-        server.enqueue(okJson(Map.of("id", "signer-1", "full_name", "Jane Doe", "email", "signer@example.com")));
+    void confirmSignerData_putsTheFieldsTheApiReads() throws Exception {
+        server.enqueue(okJson(List.of()));
 
-        var signer = resource.confirmSignerData("doc-1", "code-abc",
-                new ConfirmSignerDataPayload().setFullName("Jane Doe").setEmail("signer@example.com")
-                        .setGovernmentId("15774136604"));
+        var signer = resource.confirmSignerData("doc-1", "code-abc", new ConfirmSignerDataPayload()
+                .setEmail("signer@example.com").setWhatsappPhoneNumber("+5548999999999").setHasAcceptedTerms(true));
 
         RecordedRequest req = server.takeRequest();
         assertThat(req.getMethod()).isEqualTo("PUT");
         assertThat(req.getPath())
                 .isEqualTo("/documents/doc-1/signers/confirm-data?signer-access-code=code-abc");
-        String body = req.getBody().readUtf8();
-        assertThat(body).contains("\"full_name\":\"Jane Doe\"");
-        assertThat(body).contains("\"email\":\"signer@example.com\"");
-        assertThat(body).contains("\"government_id\":\"15774136604\"");
-        assertThat(signer.getId()).isEqualTo("signer-1");
+        assertThat(MAPPER.readTree(req.getBody().readUtf8())).isEqualTo(MAPPER.readTree(
+                "{\"email\":\"signer@example.com\",\"whatsapp_phone_number\":\"+5548999999999\","
+                        + "\"has_accepted_terms\":true}"));
+        assertThat(signer).isNull();
     }
 
     @Test
@@ -449,6 +456,7 @@ class SignerSelfResourceTest {
     }
 
     @Test
+    @SuppressWarnings("deprecation")
     void downloadDocument_publicOverloadOmitsAccessCode() throws Exception {
         server.enqueue(new MockResponse().setBody("PDF")
                 .setHeader("Content-Type", "application/pdf"));
@@ -463,13 +471,13 @@ class SignerSelfResourceTest {
 
     @Test
     void downloadDocument_rejectsUnsafePathSegments() {
-        assertThatThrownBy(() -> resource.downloadDocument("../signer", "doc-1", "original"))
+        assertThatThrownBy(() -> resource.downloadDocument("../signer", "doc-1", "original", "code"))
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining("URL-safe path segment");
-        assertThatThrownBy(() -> resource.downloadDocument("signer-1", "doc/1", "original"))
+        assertThatThrownBy(() -> resource.downloadDocument("signer-1", "doc/1", "original", "code"))
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining("URL-safe path segment");
-        assertThatThrownBy(() -> resource.downloadDocument("signer-1", "doc-1", "../original"))
+        assertThatThrownBy(() -> resource.downloadDocument("signer-1", "doc-1", "../original", "code"))
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining("URL-safe path segment");
         assertThat(server.getRequestCount()).isZero();

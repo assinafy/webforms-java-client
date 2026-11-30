@@ -486,9 +486,34 @@ class AssignmentResourceTest {
     }
 
     @Test
-    void sign_rejectsEmptyEntries() {
-        assertThatThrownBy(() -> resource.sign("doc-1", "a1", "code", List.of()))
-                .isInstanceOf(ValidationException.class);
+    void sign_sendsAnEmptyArrayForAVirtualAssignment() throws Exception {
+        server.enqueue(okJson(List.of()));
+        server.enqueue(okJson(List.of()));
+
+        resource.sign("doc-1", "a1", "code", List.of());
+        resource.sign("doc-1", "a1", "code", null);
+
+        for (int i = 0; i < 2; i++) {
+            RecordedRequest req = server.takeRequest();
+            assertThat(req.getMethod()).isEqualTo("POST");
+            assertThat(req.getPath()).isEqualTo("/documents/doc-1/assignments/a1?signer-access-code=code");
+            assertThat(req.getBody().readUtf8()).isEqualTo("[]");
+        }
+    }
+
+    @Test
+    void signerFacingMethodsRejectAMissingAccessCodeBeforeAnyRequest() {
+        for (String code : new String[]{null, "", " "}) {
+            List<org.assertj.core.api.ThrowableAssert.ThrowingCallable> calls = List.of(
+                    () -> resource.sign("doc-1", "a1", code, List.of()),
+                    () -> resource.signEntries("doc-1", "a1", code, List.of()),
+                    () -> resource.decline("doc-1", "a1", code, "reason"));
+            for (var call : calls) {
+                assertThatThrownBy(call).isInstanceOf(ValidationException.class)
+                        .hasMessageContaining("Signer access code is required");
+            }
+        }
+        assertThat(server.getRequestCount()).isZero();
     }
 
     @Test
@@ -597,14 +622,23 @@ class AssignmentResourceTest {
     }
 
     @Test
-    void whatsappNotifications_returnsList() throws Exception {
-        server.enqueue(okJson(List.of(Map.of("id", "wa-1", "phone_number", "+15555550100"))));
+    void whatsappNotifications_readsTheIsoSendTime() throws Exception {
+        server.enqueue(okJson(List.of(
+                Map.of("sent_at", "2026-11-14T20:49:54Z", "phone_number", "+15555550100", "signer_id", "s1"),
+                Map.of("sent_at", 1790000000, "phone_number", "+15555550100"),
+                Map.of("sent_at", "1790000001", "phone_number", "+15555550100"))));
 
         var notifications = resource.whatsappNotifications("doc-1", "a1");
 
-        assertThat(server.takeRequest().getPath())
-                .isEqualTo("/documents/doc-1/assignments/a1/whatsapp-notifications");
-        assertThat(notifications).hasSize(1);
+        RecordedRequest req = server.takeRequest();
+        assertThat(req.getMethod()).isEqualTo("GET");
+        assertThat(req.getPath()).isEqualTo("/documents/doc-1/assignments/a1/whatsapp-notifications");
+        assertThat(notifications).hasSize(3);
+        assertThat(notifications.get(2).getSentAt()).isEqualTo(1790000001L);
+        assertThat(notifications.get(0).getSentAt()).isEqualTo(1794689394L);
+        assertThat(notifications.get(0).getSignerId()).isEqualTo("s1");
+        assertThat(notifications.get(1).getSentAt()).isEqualTo(1790000000L);
+        assertThat(MAPPER.writeValueAsString(notifications.get(0))).contains("\"sent_at\":1794689394");
     }
 
     @Test

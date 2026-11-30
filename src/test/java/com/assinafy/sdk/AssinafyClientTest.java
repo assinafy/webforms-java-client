@@ -30,7 +30,6 @@ class AssinafyClientTest {
     @Test
     void constructor_allowsNoCredentialsForUnauthenticatedEndpoints() {
         AssinafyClient client = new AssinafyClient(new AssinafyClientOptions().setAccountId("acc"));
-        assertThat(client.auth).isNotNull();
         assertThat(client.accounts).isNotNull();
         assertThat(client.users).isNotNull();
         assertThat(client.documents).isNotNull();
@@ -58,7 +57,6 @@ class AssinafyClientTest {
         assertThat(client.tags).isNotNull();
         assertThat(client.fields).isNotNull();
         assertThat(client.signerSelf).isNotNull();
-        assertThat(client.auth).isNotNull();
     }
 
     @Test
@@ -313,6 +311,92 @@ class AssinafyClientTest {
         } finally {
             server.shutdown();
         }
+    }
+
+    @Test
+    void oauthClientRequestsCarryNoWorkspaceCredentials() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.start();
+            server.enqueue(new MockResponse().setBody("{\"access_token\":\"at\",\"refresh_token\":\"rt2\"}"));
+            server.enqueue(new MockResponse().setBody("{\"access_token\":\"at\",\"refresh_token\":\"rt3\"}"));
+            server.enqueue(new MockResponse().setBody("{}"));
+            server.enqueue(new MockResponse().setBody("{\"resource\":\"r\"}"));
+            server.enqueue(new MockResponse().setBody("{\"sub\":\"u\"}"));
+            AssinafyClient client = new AssinafyClient(new AssinafyClientOptions()
+                    .setApiKey("secret-key").setBaseUrl(server.url("/v1").toString()));
+
+            client.oauth.exchangeAuthorizationCode("app", "s", "code", "https://app.example/cb",
+                    com.assinafy.sdk.resources.OAuthResource.generateCodeVerifier());
+            client.oauth.refreshToken("app", "s", "rt1");
+            client.oauth.revoke("app", "s", "rt3", "refresh_token");
+            client.oauth.protectedResourceMetadata();
+            client.oauth.userInfo();
+
+            for (String path : List.of("/v1/oauth/token", "/v1/oauth/token", "/v1/oauth/revoke",
+                    "/.well-known/oauth-protected-resource")) {
+                RecordedRequest request = server.takeRequest();
+                assertThat(request.getPath()).isEqualTo(path);
+                assertThat(request.getHeader("X-Api-Key")).isNull();
+                assertThat(request.getHeader("Authorization")).isNull();
+            }
+            RecordedRequest userInfo = server.takeRequest();
+            assertThat(userInfo.getPath()).isEqualTo("/v1/oauth/userinfo");
+            assertThat(userInfo.getHeader("X-Api-Key")).isEqualTo("secret-key");
+        }
+    }
+
+    @Test
+    void fieldErrorsAreReadOnEveryResponsePath() throws Exception {
+        String refusal = "{\"status\":400,\"message\":\"m\",\"data\":null,\"errors\":["
+                + "{\"field\":\"name\",\"code\":\"Required\",\"message\":\"m\"},"
+                + "{\"field\":null,\"code\":\"Invalid\",\"message\":\"x\"}]}";
+        try (MockWebServer server = new MockWebServer()) {
+            server.start();
+            for (int i = 0; i < 4; i++) {
+                server.enqueue(new MockResponse().setResponseCode(400)
+                        .setHeader("Content-Type", "application/json").setBody(refusal));
+            }
+            server.enqueue(new MockResponse().setResponseCode(404)
+                    .setHeader("Content-Type", "application/json").setBody("{\"status\":404,\"message\":\"m\"}"));
+            AssinafyClient client = AssinafyClient.create("k", "acc",
+                    opts -> opts.setBaseUrl(server.url("/v1").toString()));
+
+            List<org.assertj.core.api.ThrowableAssert.ThrowingCallable> calls = List.of(
+                    () -> client.documents.get("doc-1"),
+                    () -> client.documents.delete("doc-1"),
+                    () -> client.documents.download("doc-1", "original"),
+                    () -> client.documents.list());
+            for (var call : calls) {
+                assertThat(catchThrowable(call)).isInstanceOfSatisfying(ApiException.class, e ->
+                        assertThat(e.getErrors()).containsExactly(
+                                new ApiException.FieldError("name", "Required", "m"),
+                                new ApiException.FieldError(null, "Invalid", "x")));
+            }
+            assertThat(catchThrowable(() -> client.documents.get("doc-1")))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getErrors()).isEmpty());
+        }
+    }
+
+    @Test
+    void fieldErrorsSurviveJavaSerialization() throws Exception {
+        ApiException original = new ApiException(400, "m", "{}")
+                .withErrors(List.of(new ApiException.FieldError("name", "Required", "m")));
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
+            out.writeObject(original);
+        }
+        try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(
+                new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
+            assertThat(((ApiException) in.readObject()).getErrors())
+                    .containsExactly(new ApiException.FieldError("name", "Required", "m"));
+        }
+    }
+
+    @Test
+    void httpsBaseUrlNeverAllowsCleartextEvenForA127LikeHostname() {
+        AssinafyClient client = new AssinafyClient(new AssinafyClientOptions()
+                .setApiKey("k").setBaseUrl("https://127.example.com/v1"));
+        assertThat(client.getHttpClient().connectionSpecs()).doesNotContain(ConnectionSpec.CLEARTEXT);
     }
 
     @Test

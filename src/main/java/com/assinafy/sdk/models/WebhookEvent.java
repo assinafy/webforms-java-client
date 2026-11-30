@@ -12,10 +12,12 @@ import java.util.Map;
  * @param id identifier of the activity that produced the event
  * @param event event type, as listed by {@code GET /webhooks/event-types}
  * @param message reserved; currently always {@code null}
- * @param payload event-specific parameters whose keys vary per event, or {@code null}
+ * @param payload event-specific parameters whose keys vary per event, or {@code null} when the event records
+ *        none (the API sends {@code null} or {@code []})
  * @param origin {@code ip} and {@code user-agent} of the triggering request, or {@code null}
  * @param createdAt wire {@code created_at}: when the event was recorded, in Unix seconds
- * @param subject who performed the action: a {@code User}, {@code Signer}, or {@code Account}, named by its
+ * @param subject who performed the action: a {@code User}, {@code Signer}, {@code Account}, or the
+ *        {@code Document} itself for system events, named by its
  *        {@code type} property
  * @param object what the action was performed on: a {@code Document}, {@code Signer}, or {@code Template}
  *        with its relations expanded, named by its {@code type} property

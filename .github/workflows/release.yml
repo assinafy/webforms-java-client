@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes the SDK (jar + sources + javadoc) to GitHub Packages when a version tag is pushed.
+# Publishes the SDK (jar + sources + javadoc) to GitHub Packages and Maven Central when a version tag is pushed.
 # Kept separate from CI so day-to-day builds retain read-only permissions.
 on:
   push:

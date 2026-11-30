@@ -30,20 +30,19 @@ public final class TagResource extends BaseResource {
     /**
      * {@code GET /accounts/{account_id}/tags}.
      *
-     * @param params optional search and pagination values
+     * @param params optional {@code search} filter
      * @param accountId account override, or {@code null} for the client default
      * @return workspace tag page
      */
     public PaginatedResult<Tag> list(Map<String, String> params, String accountId) {
-        String id = accountId(accountId);
-        return httpGetList("/accounts/" + id + "/tags", params != null ? params : Map.of(), Tag.class);
+        return httpGetList(accountPath(accountId) + "/tags", params, Tag.class);
     }
 
     /**
      * {@code GET /accounts/{account_id}/tags}.
      * Returns default account's tag page.
      *
-     * @param params optional search and pagination values
+     * @param params optional {@code search} filter
      * @return default account's tag page
      */
     public PaginatedResult<Tag> list(Map<String, String> params) {
@@ -69,8 +68,7 @@ public final class TagResource extends BaseResource {
      */
     public Tag create(CreateTagPayload payload, String accountId) {
         validateCreatePayload(payload);
-        String id = accountId(accountId);
-        return httpPost("/accounts/" + id + "/tags", payload, Tag.class);
+        return httpPost(accountPath(accountId) + "/tags", payload, Tag.class);
     }
 
     /**
@@ -93,10 +91,9 @@ public final class TagResource extends BaseResource {
      * @return updated tag
      */
     public Tag update(String tagId, UpdateTagPayload payload, String accountId) {
-        String id = accountId(accountId);
         String tid = requireId(tagId, "Tag ID");
         Map<String, Object> body = buildUpdateBody(payload);
-        return httpPut("/accounts/" + id + "/tags/" + tid, body, Tag.class);
+        return httpPut(accountPath(accountId) + "/tags/" + tid, body, Tag.class);
     }
 
     /**
@@ -123,10 +120,9 @@ public final class TagResource extends BaseResource {
      * @return response {@code deleted} flag
      */
     public boolean delete(String tagId, boolean force, String accountId) {
-        String id = accountId(accountId);
         String tid = requireId(tagId, "Tag ID");
         Map<String, String> query = force ? Map.of("force", "true") : Map.of();
-        Map<String, Boolean> result = httpDelete("/accounts/" + id + "/tags/" + tid,
+        Map<String, Boolean> result = httpDelete(accountPath(accountId) + "/tags/" + tid,
                 new TypeReference<Map<String, Boolean>>() {}, query);
         return result != null && Boolean.TRUE.equals(result.get("deleted"));
     }

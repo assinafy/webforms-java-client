@@ -4,8 +4,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
- * Body for {@code PUT /documents/{document_id}/signers/confirm-data} — the signer confirms/updates their
- * identifying data before signing. All fields are optional; only the ones set are sent.
+ * Body for {@code PUT /documents/{document_id}/signers/confirm-data} — the signer confirms their contact data and
+ * terms acceptance before signing. The API reads {@code email}, {@code whatsapp_phone_number} and
+ * {@code has_accepted_terms}; only the fields set are sent.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class ConfirmSignerDataPayload {
@@ -35,7 +36,9 @@ public final class ConfirmSignerDataPayload {
      *
      * @param fullName signer name serialized as {@code full_name}
      * @return this payload
+     * @deprecated the API ignores {@code full_name} here; update the contact with {@code signers.update}
      */
+    @Deprecated
     public ConfirmSignerDataPayload setFullName(String fullName) {
         this.fullName = fullName;
         return this;
@@ -75,13 +78,16 @@ public final class ConfirmSignerDataPayload {
      *
      * @param governmentId government identifier serialized as {@code government_id}
      * @return this payload
+     * @deprecated the API ignores {@code government_id} here; save the CPF on the contact with
+     *             {@code signers.update}
      */
+    @Deprecated
     public ConfirmSignerDataPayload setGovernmentId(String governmentId) {
         this.governmentId = governmentId;
         return this;
     }
 
-    @com.fasterxml.jackson.annotation.JsonProperty("whatsapp_phone_number")
+    @JsonProperty("whatsapp_phone_number")
     private String whatsappPhoneNumber;
 
     /**
@@ -99,7 +105,7 @@ public final class ConfirmSignerDataPayload {
         whatsappPhoneNumber = value; return this;
     }
 
-    @com.fasterxml.jackson.annotation.JsonProperty("has_accepted_terms")
+    @JsonProperty("has_accepted_terms")
     private Boolean hasAcceptedTerms;
 
     /**

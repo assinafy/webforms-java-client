@@ -23,6 +23,7 @@ import okhttp3.RequestBody;
 
 import java.io.File;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,8 +35,16 @@ public final class DocumentResource extends BaseResource {
 
     private static final long MAX_UPLOAD_BYTES = 25L * 1024 * 1024;
 
+    /** Upload types by extension: a PDF, or a Word/OpenDocument text file the API converts to PDF. */
+    private static final Map<String, MediaType> UPLOAD_TYPES = Map.of(
+            "pdf", MediaType.get("application/pdf"),
+            "doc", MediaType.get("application/msword"),
+            "docx", MediaType.get("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            "odt", MediaType.get("application/vnd.oasis.opendocument.text"));
+
+    /** Every status after metadata processing: the document's pages and fields are available. */
     private static final Set<String> READY_STATUSES = Set.of(
-            "metadata_ready", "pending_signature", "certificated"
+            "metadata_ready", "pending_signature", "pending_identity_review", "certificating", "certificated"
     );
 
     private static final Set<String> FAILED_STATUSES = Set.of(
@@ -54,24 +63,30 @@ public final class DocumentResource extends BaseResource {
     }
 
     /**
-     * {@code POST /accounts/{account_id}/documents} — upload a PDF (multipart {@code file} field) to create a
-     * document. The file must be a readable {@code .pdf} no larger than 25&nbsp;MB.
+     * {@code POST /accounts/{account_id}/documents} — upload a file (multipart {@code file} field) to create a
+     * document. The file must be a readable {@code .pdf}, {@code .doc}, {@code .docx} or {@code .odt} no larger
+     * than 25&nbsp;MB; the API converts Word and OpenDocument files to PDF.
      *
-     * @param file required readable PDF
+     * @param file required readable PDF, Word or OpenDocument text file
      * @param accountId account override, or {@code null} for the client default
      * @return created document
      */
     public DocumentDetails upload(File file, String accountId) {
-        validateFile(file);
-        String id = accountId(accountId);
-        return uploadMultipart(file.getName(), file, null, id);
+        if (file == null) {
+            throw new ValidationException("File is required");
+        }
+        if (!file.isFile() || !file.canRead()) {
+            throw new ValidationException("File does not exist, is not a regular file, or is not readable");
+        }
+        MediaType type = uploadType(file.getName(), file.length());
+        return uploadMultipart(file.getName(), RequestBody.create(file, type), accountId);
     }
 
     /**
      * {@code POST /accounts/{account_id}/documents}.
      * Returns created document in the default account.
      *
-     * @param file required readable PDF
+     * @param file required readable PDF, Word or OpenDocument text file
      * @return created document in the default account
      */
     public DocumentDetails upload(File file) {
@@ -80,77 +95,55 @@ public final class DocumentResource extends BaseResource {
 
     /**
      * {@code POST /accounts/{account_id}/documents}.
-     * Uploads an in-memory PDF.
+     * Uploads an in-memory file.
      *
-     * @param bytes required PDF bytes, at most 25 MB
-     * @param fileName required filename ending in {@code .pdf}
+     * @param bytes required file bytes, at most 25 MB
+     * @param fileName required filename ending in {@code .pdf}, {@code .doc}, {@code .docx} or {@code .odt}
      * @param accountId account override, or {@code null} for the client default
      * @return created document
      */
     public DocumentDetails upload(byte[] bytes, String fileName, String accountId) {
-        validateBytes(bytes, fileName);
-        String id = accountId(accountId);
-        return uploadMultipart(fileName, null, bytes, id);
+        if (bytes == null || bytes.length == 0) {
+            throw new ValidationException("File bytes are required");
+        }
+        MediaType type = uploadType(fileName, bytes.length);
+        return uploadMultipart(fileName, RequestBody.create(bytes, type), accountId);
     }
 
     /**
      * {@code POST /accounts/{account_id}/documents}.
      * Returns created document in the default account.
      *
-     * @param bytes required PDF bytes, at most 25 MB
-     * @param fileName required filename ending in {@code .pdf}
+     * @param bytes required file bytes, at most 25 MB
+     * @param fileName required filename ending in {@code .pdf}, {@code .doc}, {@code .docx} or {@code .odt}
      * @return created document in the default account
      */
     public DocumentDetails upload(byte[] bytes, String fileName) {
         return upload(bytes, fileName, null);
     }
 
-    private void validateFile(File file) {
-        if (file == null) {
-            throw new ValidationException("File is required");
-        }
-        if (!file.exists() || !file.isFile()) {
-            throw new ValidationException("File does not exist or is not a regular file");
-        }
-        if (!file.canRead()) {
-            throw new ValidationException("File is not readable");
-        }
-        if (!file.getName().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
-            throw new ValidationException("Only PDF files are supported");
-        }
-        if (file.length() > MAX_UPLOAD_BYTES) {
-            throw new ValidationException("File size exceeds maximum allowed (25MB)");
-        }
-    }
-
-    private void validateBytes(byte[] bytes, String fileName) {
-        if (bytes == null || bytes.length == 0) {
-            throw new ValidationException("File bytes are required");
-        }
+    private static MediaType uploadType(String fileName, long size) {
         if (fileName == null || fileName.isBlank()) {
             throw new ValidationException("File name is required");
         }
-        if (!fileName.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
-            throw new ValidationException("Only PDF files are supported");
+        String name = fileName.toLowerCase(Locale.ROOT);
+        int dot = name.lastIndexOf('.');
+        MediaType type = dot < 0 ? null : UPLOAD_TYPES.get(name.substring(dot + 1));
+        if (type == null) {
+            throw new ValidationException("Only PDF, DOC, DOCX and ODT files are supported");
         }
-        if (bytes.length > MAX_UPLOAD_BYTES) {
+        if (size > MAX_UPLOAD_BYTES) {
             throw new ValidationException("File size exceeds maximum allowed (25MB)");
         }
+        return type;
     }
 
-    private DocumentDetails uploadMultipart(String fileName, File file, byte[] bytes, String accountId) {
-        MediaType pdfType = MediaType.get("application/pdf");
-        RequestBody fileBody = file != null
-                ? RequestBody.create(file, pdfType)
-                : RequestBody.create(bytes, pdfType);
-
+    private DocumentDetails uploadMultipart(String fileName, RequestBody fileBody, String accountId) {
         RequestBody multipart = new MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("file", fileName, fileBody)
                 .build();
-
-        DocumentDetails document = httpPostMultipart(
-                "/accounts/" + accountId + "/documents", multipart, DocumentDetails.class);
+        DocumentDetails document = httpPost(accountPath(accountId) + "/documents", multipart, DocumentDetails.class);
         if (document == null || document.getId() == null) {
             throw new ValidationException("Upload succeeded but no document ID was returned");
         }
@@ -159,17 +152,15 @@ public final class DocumentResource extends BaseResource {
 
     /**
      * {@code GET /accounts/{account_id}/documents} — list the workspace's documents. Supported query
-     * parameters: {@code status}, {@code method}, {@code search}, {@code tags}, {@code sort}, plus pagination
-     * ({@code page}, {@code per-page}). The {@code per_page}/{@code perPage} key is normalized to {@code per-page}.
+     * parameters: {@code status}, {@code method}, {@code search}, {@code tags}, {@code envelope_id},
+     * {@code sort}, plus pagination ({@code page}, {@code per-page}). The {@code per_page}/{@code perPage} key is normalized to {@code per-page}.
      *
      * @param params optional filters, sorting, and pagination values
      * @param accountId account override, or {@code null} for the client default
      * @return document page and response-header pagination metadata
      */
     public PaginatedResult<DocumentListItem> list(Map<String, String> params, String accountId) {
-        String id = accountId(accountId);
-        return httpGetList("/accounts/" + id + "/documents",
-                params != null ? params : Map.of(), DocumentListItem.class);
+        return httpGetList(accountPath(accountId) + "/documents", params, DocumentListItem.class);
     }
 
     /**
@@ -197,16 +188,15 @@ public final class DocumentResource extends BaseResource {
      * {@code GET /accounts/{account_id}/documents/search} — lightweight document search. Returns the same
      * paginated {@link DocumentListItem} shape as {@link #list(Map, String)} but without the expanded
      * {@code assignment}/{@code pages} sub-objects, so it is cheaper for autocomplete/typeahead. Accepts
-     * {@code search}, {@code status}, and pagination ({@code page}, {@code per-page}) query parameters.
+     * {@code search}, {@code status}, {@code envelope_id}, {@code sort}, and pagination ({@code page},
+     * {@code per-page}) query parameters.
      *
      * @param params optional search, status, and pagination values
      * @param accountId account override, or {@code null} for the client default
      * @return lightweight document page
      */
     public PaginatedResult<DocumentListItem> search(Map<String, String> params, String accountId) {
-        String id = accountId(accountId);
-        return httpGetList("/accounts/" + id + "/documents/search",
-                params != null ? params : Map.of(), DocumentListItem.class);
+        return httpGetList(accountPath(accountId) + "/documents/search", params, DocumentListItem.class);
     }
 
     /**
@@ -397,7 +387,7 @@ public final class DocumentResource extends BaseResource {
     /**
      * {@code GET /documents/{documentId}/thumbnail} with the selected render.
      * @param documentId document identifier
-     * @param artifact original or certificated
+     * @param artifact {@code certificated} for the signed render, or {@code null} for the original
      * @return thumbnail bytes
      */
     public byte[] thumbnail(String documentId, String artifact) {
@@ -420,7 +410,7 @@ public final class DocumentResource extends BaseResource {
      * {@code GET /documents/{documentId}/pages/{pageId}/download} with the selected render.
      * @param documentId document identifier
      * @param pageId page identifier
-     * @param artifact original or certificated
+     * @param artifact {@code certificated} for the signed render, or {@code null} for the original
      * @return page image bytes
      */
     public byte[] downloadPage(String documentId, String pageId, String artifact) {
@@ -429,24 +419,23 @@ public final class DocumentResource extends BaseResource {
     }
 
     /**
-     * {@code GET /documents/{document_id}/activities} — list activity entries, optionally oldest first with
-     * {@code sort=id}; the default is newest first ({@code -id}).
+     * {@code GET /documents/{document_id}/activities} — the first page (20 entries) of activity, optionally oldest
+     * first with {@code sort=id}; the default is newest first ({@code -id}). Use
+     * {@link #activitiesPage(String, Map)} to read further pages.
      *
      * @param documentId required document identifier
      * @param sort optional {@code id} or {@code -id}
-     * @return activity entries, never {@code null}
+     * @return first page of activity entries, never {@code null}
      */
     public List<DocumentActivity> activities(String documentId, String sort) {
-        String id = requireId(documentId, "Document ID");
-        return orEmpty(httpGet("/documents/" + id + "/activities", queryParams("sort", sort),
-                new TypeReference<List<DocumentActivity>>() {}));
+        return new ArrayList<>(activitiesPage(documentId, queryParams("sort", sort)).getData());
     }
 
     /**
-     * {@code GET /documents/{document_id}/activities} in the default newest-first order.
+     * {@code GET /documents/{document_id}/activities}: the first page in the default newest-first order.
      *
      * @param documentId required document identifier
-     * @return activity entries, never {@code null}
+     * @return first page of activity entries, never {@code null}
      */
     public List<DocumentActivity> activities(String documentId) { return activities(documentId, null); }
 
@@ -458,6 +447,21 @@ public final class DocumentResource extends BaseResource {
     public void delete(String documentId) {
         String id = requireId(documentId, "Document ID");
         httpDelete("/documents/" + id);
+    }
+
+    /**
+     * {@code PUT /documents/{documentId}/cancel} — cancel a document in {@code pending_signature} or
+     * {@code pending_identity_review} and keep it. The document moves to {@code rejected_by_user}, its signers
+     * and owner are notified, and its files and history remain. A document whose signers have all signed answers
+     * HTTP 409 {@code DocumentClosed}; a document inside an open envelope answers HTTP 409 {@code EnvelopeOpen}
+     * (cancel the envelope or remove the document from it instead).
+     *
+     * @param documentId required document identifier
+     * @return the cancelled document
+     */
+    public DocumentDetails cancel(String documentId) {
+        return httpPut("/documents/" + requireId(documentId, "Document ID") + "/cancel", null,
+                DocumentDetails.class);
     }
 
     private static final int MAX_DOCUMENT_NAME_LENGTH = 255;
@@ -499,7 +503,6 @@ public final class DocumentResource extends BaseResource {
     public DocumentDetails createFromTemplate(String templateId, List<TemplateSigner> signers,
             CreateDocumentFromTemplateOptions options, String accountId) {
         String tmplId = requireId(templateId, "Template ID");
-        String accId = accountId(accountId);
         validateTemplateSigners(signers, true);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("signers", signers);
@@ -516,7 +519,7 @@ public final class DocumentResource extends BaseResource {
                 body.put("max_total_credits", options.getMaxTotalCredits());
             }
         }
-        return httpPostIdempotent("/accounts/" + accId + "/templates/" + tmplId + "/documents", body,
+        return httpPostIdempotent(accountPath(accountId) + "/templates/" + tmplId + "/documents", body,
                 DocumentDetails.class, options == null ? null : options.getIdempotencyKey());
     }
 
@@ -564,7 +567,6 @@ public final class DocumentResource extends BaseResource {
     public CostEstimate estimateCostFromTemplate(String templateId, List<TemplateSigner> signers,
             String accountId) {
         String tmplId = requireId(templateId, "Template ID");
-        String accId = accountId(accountId);
         validateTemplateSigners(signers, false);
         // The estimate prices roles and channels only: each item is {role_id, verification_method,
         // notification_methods}; signer IDs and steps belong to document creation.
@@ -579,7 +581,7 @@ public final class DocumentResource extends BaseResource {
             }
             return item;
         }).toList();
-        return httpPost("/accounts/" + accId + "/templates/" + tmplId + "/documents/estimate-cost",
+        return httpPost(accountPath(accountId) + "/templates/" + tmplId + "/documents/estimate-cost",
                 Map.of("signers", priced), CostEstimate.class, Map.of());
     }
 
@@ -667,8 +669,7 @@ public final class DocumentResource extends BaseResource {
      */
     public List<Tag> listTags(String documentId, String accountId) {
         String docId = requireId(documentId, "Document ID");
-        String accId = accountId(accountId);
-        return orEmpty(httpGet("/accounts/" + accId + "/documents/" + docId + "/tags",
+        return orEmpty(httpGet(accountPath(accountId) + "/documents/" + docId + "/tags",
                 new TypeReference<List<Tag>>() {}));
     }
 
@@ -687,15 +688,14 @@ public final class DocumentResource extends BaseResource {
      * {@code PUT /accounts/{account_id}/documents/{document_id}/tags}.
      *
      * @param documentId required document identifier
-     * @param tags replacement tag values or IDs; an empty list removes all tags
+     * @param tags replacement tag IDs; an empty list removes all tags
      * @param accountId account override, or {@code null} for the client default
      * @return attached tags after replacement
      */
     public List<Tag> replaceTags(String documentId, List<String> tags, String accountId) {
         String docId = requireId(documentId, "Document ID");
-        String accId = accountId(accountId);
         validateTags(tags, true);
-        return orEmpty(httpPut("/accounts/" + accId + "/documents/" + docId + "/tags", Map.of("tags", tags),
+        return orEmpty(httpPut(accountPath(accountId) + "/documents/" + docId + "/tags", Map.of("tags", tags),
                 new TypeReference<List<Tag>>() {}, Map.of()));
     }
 
@@ -704,7 +704,7 @@ public final class DocumentResource extends BaseResource {
      * Returns attached tags after replacement in the default account.
      *
      * @param documentId required document identifier
-     * @param tags replacement tag values or IDs; an empty list removes all tags
+     * @param tags replacement tag IDs; an empty list removes all tags
      * @return attached tags after replacement in the default account
      */
     public List<Tag> replaceTags(String documentId, List<String> tags) {
@@ -715,15 +715,14 @@ public final class DocumentResource extends BaseResource {
      * {@code POST /accounts/{account_id}/documents/{document_id}/tags}.
      *
      * @param documentId required document identifier
-     * @param tags one or more tag values or IDs to append
+     * @param tags one or more tag IDs to append
      * @param accountId account override, or {@code null} for the client default
      * @return attached tags after append
      */
     public List<Tag> appendTags(String documentId, List<String> tags, String accountId) {
         String docId = requireId(documentId, "Document ID");
-        String accId = accountId(accountId);
         validateTags(tags, false);
-        return orEmpty(httpPost("/accounts/" + accId + "/documents/" + docId + "/tags", Map.of("tags", tags),
+        return orEmpty(httpPost(accountPath(accountId) + "/documents/" + docId + "/tags", Map.of("tags", tags),
                 new TypeReference<List<Tag>>() {}, Map.of()));
     }
 
@@ -732,7 +731,7 @@ public final class DocumentResource extends BaseResource {
      * Returns attached tags after append in the default account.
      *
      * @param documentId required document identifier
-     * @param tags one or more tag values or IDs to append
+     * @param tags one or more tag IDs to append
      * @return attached tags after append in the default account
      */
     public List<Tag> appendTags(String documentId, List<String> tags) {
@@ -752,9 +751,8 @@ public final class DocumentResource extends BaseResource {
     public boolean detachTag(String documentId, String tagId, String accountId) {
         String docId = requireId(documentId, "Document ID");
         String tid = requireId(tagId, "Tag ID");
-        String accId = accountId(accountId);
         Map<String, Boolean> result = httpDelete(
-                "/accounts/" + accId + "/documents/" + docId + "/tags/" + tid,
+                accountPath(accountId) + "/documents/" + docId + "/tags/" + tid,
                 new TypeReference<Map<String, Boolean>>() {});
         return result != null && Boolean.TRUE.equals(result.get("detached"));
     }
@@ -847,7 +845,7 @@ public final class DocumentResource extends BaseResource {
         }
         for (String tag : tags) {
             if (tag == null || tag.isBlank()) {
-                throw new ValidationException("Tag values cannot be blank");
+                throw new ValidationException("Tag IDs cannot be blank");
             }
         }
     }

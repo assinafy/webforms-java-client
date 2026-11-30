@@ -38,8 +38,7 @@ public final class ContractResource extends BaseResource {
      * @return contract page and response-header pagination metadata
      */
     public PaginatedResult<DocumentContract> list(Map<String, String> params, String accountId) {
-        String id = accountId(accountId);
-        return httpGetList("/accounts/" + id + "/contracts", params != null ? params : Map.of(),
+        return httpGetList(accountPath(accountId) + "/contracts", params,
                 DocumentContract.class);
     }
 
@@ -211,9 +210,8 @@ public final class ContractResource extends BaseResource {
     public DocumentContract terminate(String documentId) { return terminate(documentId, null, null); }
 
     private String contractPath(String documentId, String accountId) {
-        String id = accountId(accountId);
         String docId = requireId(documentId, "Document ID");
-        return "/accounts/" + id + "/documents/" + docId + "/contract";
+        return accountPath(accountId) + "/documents/" + docId + "/contract";
     }
 
     private static DocumentContractResult contractResult(JsonNode data) {

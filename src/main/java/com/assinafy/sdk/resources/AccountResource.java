@@ -68,7 +68,7 @@ public final class AccountResource extends BaseResource {
      * @return workspace and requested capabilities
      */
     public WorkspaceAccount get(Map<String, String> params, String accountId) {
-        return httpGet("/accounts/" + accountId(accountId), params, WorkspaceAccount.class);
+        return httpGet(accountPath(accountId), params, WorkspaceAccount.class);
     }
 
     /**
@@ -88,8 +88,7 @@ public final class AccountResource extends BaseResource {
      */
     public WorkspaceAccount update(AccountPayload payload, String accountId) {
         validatePayload(payload, false);
-        String id = accountId(accountId);
-        return httpPut("/accounts/" + id, payload, WorkspaceAccount.class);
+        return httpPut(accountPath(accountId), payload, WorkspaceAccount.class);
     }
 
     /**
@@ -109,8 +108,7 @@ public final class AccountResource extends BaseResource {
      * @param accountId account override, or {@code null} for the client default
      */
     public void delete(boolean force, String accountId) {
-        String id = accountId(accountId);
-        httpDeleteBody("/accounts/" + id, Map.of("force", force));
+        httpDeleteBody(accountPath(accountId), Map.of("force", force));
     }
 
     /**
@@ -128,8 +126,7 @@ public final class AccountResource extends BaseResource {
      * @return account name, colors, and logo URL
      */
     public AccountTheme getTheme(String accountId) {
-        String id = accountId(accountId);
-        return httpGet("/accounts/" + id + "/theme", AccountTheme.class);
+        return httpGet(accountPath(accountId) + "/theme", AccountTheme.class);
     }
 
     /**
@@ -147,8 +144,7 @@ public final class AccountResource extends BaseResource {
      * @return current logo image bytes
      */
     public byte[] downloadLogo(String accountId) {
-        String id = accountId(accountId);
-        return httpGetBinary("/accounts/" + id + "/logo");
+        return httpGetBinary(accountPath(accountId) + "/logo");
     }
 
     /**
@@ -170,14 +166,13 @@ public final class AccountResource extends BaseResource {
     public void uploadLogo(byte[] bytes, String fileName, String accountId) {
         if (bytes == null || bytes.length == 0) throw new ValidationException("Logo bytes are required");
         if (fileName == null || fileName.isBlank()) throw new ValidationException("Logo file name is required");
-        String id = accountId(accountId);
         String guessedType = URLConnection.guessContentTypeFromName(fileName);
         MediaType type = MediaType.get(guessedType != null ? guessedType : "application/octet-stream");
         RequestBody multipart = new MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("file", fileName, RequestBody.create(bytes, type))
                 .build();
-        httpPostMultipart("/accounts/" + id + "/logo", multipart, Object.class);
+        httpPost(accountPath(accountId) + "/logo", multipart, Object.class);
     }
 
     /**
@@ -195,8 +190,7 @@ public final class AccountResource extends BaseResource {
      * @param accountId account override, or {@code null} for the client default
      */
     public void deleteLogo(String accountId) {
-        String id = accountId(accountId);
-        httpDelete("/accounts/" + id + "/logo");
+        httpDelete(accountPath(accountId) + "/logo");
     }
 
     /** {@code DELETE /accounts/{accountId}/logo}. Removes the default account's current logo. */
@@ -211,8 +205,7 @@ public final class AccountResource extends BaseResource {
      * @return document KPI rows, never {@code null}
      */
     public List<DocumentStatsRow> stats(Map<String, String> params, String accountId) {
-        String id = accountId(accountId);
-        return orEmpty(httpGet("/accounts/" + id + "/stats", params,
+        return orEmpty(httpGet(accountPath(accountId) + "/stats", params,
                 new TypeReference<List<DocumentStatsRow>>() {}));
     }
 
@@ -256,7 +249,7 @@ public final class AccountResource extends BaseResource {
      * @return plan, balances and document renewal date
      */
     public AccountUsage usage(String accountId) {
-        return httpGet("/accounts/" + accountId(accountId) + "/usage", AccountUsage.class);
+        return httpGet(accountPath(accountId) + "/usage", AccountUsage.class);
     }
 
     /**
@@ -271,7 +264,7 @@ public final class AccountResource extends BaseResource {
      * @return complete workspace policy
      */
     public NotificationPolicy getNotificationPolicy(String accountId) {
-        return httpGet("/accounts/" + accountId(accountId) + "/notification-policy", NotificationPolicy.class);
+        return httpGet(accountPath(accountId) + "/notification-policy", NotificationPolicy.class);
     }
 
     /**
@@ -296,7 +289,7 @@ public final class AccountResource extends BaseResource {
                 .anyMatch(e -> e.getKey() == null || e.getKey().isBlank() || e.getValue() == null)) {
             throw new ValidationException("Notification policy events require names and boolean values");
         }
-        return httpPut("/accounts/" + accountId(accountId) + "/notification-policy", policy,
+        return httpPut(accountPath(accountId) + "/notification-policy", policy,
                 NotificationPolicy.class);
     }
 

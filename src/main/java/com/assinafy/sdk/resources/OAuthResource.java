@@ -60,6 +60,8 @@ public final class OAuthResource extends BaseResource {
 
     /** Browser-facing authorization endpoint of the Assinafy authorization server. */
     public static final String DEFAULT_AUTHORIZATION_ENDPOINT = "https://auth.assinafy.com.br/oauth/authorize";
+    private static final String SANDBOX_API_HOST = "sandbox.assinafy.com.br";
+    private static final String SANDBOX_AUTHORIZATION_ENDPOINT = "https://auth-sandbox.assinafy.com.br/oauth/authorize";
 
     /** Path of the RFC 9728 protected-resource metadata, served at the API host root rather than under /v1. */
     private static final String PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource";
@@ -69,9 +71,9 @@ public final class OAuthResource extends BaseResource {
     private static final Pattern CODE_VERIFIER = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
 
     /**
-     * Creates an instance. Requests go through a copy of {@code httpClient} that neither retries after a
-     * connection failure nor follows redirects, and the token and revoke bodies are one-shot, so OkHttp never
-     * sends them twice — not even for a {@code 408} or a {@code 503} with {@code Retry-After: 0}, which it would
+     * Creates an instance. Requests, including the bearer-carrying {@code userinfo} read, go through a copy of
+     * {@code httpClient} that neither retries after a connection failure nor follows redirects, and the token and
+     * revoke bodies are one-shot, so OkHttp never sends them twice — not even for a {@code 408} or a {@code 503} with {@code Retry-After: 0}, which it would
      * otherwise repeat. Replaying a token request the server already processed would reuse a retired refresh
      * token and end the user's connection.
      *
@@ -114,6 +116,9 @@ public final class OAuthResource extends BaseResource {
      * <p>If the {@code client_id} or {@code redirect_uri} is wrong, the authorization server shows an error on
      * its own page instead of redirecting back, because returning to an unverified address would be unsafe.</p>
      *
+     * <p>Without {@link OAuthAuthorizationRequest#setAuthorizationEndpoint(String)}, the URL points at the
+     * authorization server of the configured API environment.</p>
+     *
      * @param request required client, redirect URI, scopes, state, and code verifier
      * @return the absolute authorization URL
      * @throws ValidationException when a required field is absent or malformed
@@ -138,7 +143,9 @@ public final class OAuthResource extends BaseResource {
         String endpoint = request.getAuthorizationEndpoint() != null
                 && !request.getAuthorizationEndpoint().isBlank()
                 ? request.getAuthorizationEndpoint()
-                : DEFAULT_AUTHORIZATION_ENDPOINT;
+                : SANDBOX_API_HOST.equals(HttpUrl.get(baseUrl).host())
+                        ? SANDBOX_AUTHORIZATION_ENDPOINT
+                        : DEFAULT_AUTHORIZATION_ENDPOINT;
         HttpUrl parsed;
         try {
             parsed = HttpUrl.get(endpoint);
@@ -193,6 +200,8 @@ public final class OAuthResource extends BaseResource {
      * @param codeVerifier PKCE verifier matching the authorization challenge
      * @param resource resource sent during authorization, or null for the client's API origin
      * @return issued token set
+     * @throws ValidationException when a required field is absent or malformed, or the token endpoint returned
+     *         no access token
      */
     public OAuthTokens exchangeAuthorizationCode(String clientId, String clientSecret, String code,
             String redirectUri, String codeVerifier, String resource) {
@@ -209,7 +218,12 @@ public final class OAuthResource extends BaseResource {
                 .add("client_id", clientId);
         addIfPresent(body, "client_secret", clientSecret);
         body.add("resource", resourceIndicator(resource));
-        return httpPost("/oauth/token", body.build(), OAuthTokens.class);
+        OAuthTokens tokens = httpPost("/oauth/token", body.build(), OAuthTokens.class);
+        if (tokens == null || tokens.getAccessToken() == null || tokens.getAccessToken().isBlank()) {
+            throw new ValidationException("The token endpoint returned no access token; the authorization code "
+                    + "is spent, so start a new authorization");
+        }
+        return tokens;
     }
 
     /**

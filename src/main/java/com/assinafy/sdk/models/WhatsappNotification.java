@@ -2,7 +2,13 @@ package com.assinafy.sdk.models;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
+import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 
 /** WhatsApp delivery record returned by signer notification endpoints. */
@@ -10,6 +16,7 @@ import java.util.List;
 public final class WhatsappNotification {
 
     @JsonProperty("sent_at")
+    @JsonDeserialize(using = EpochSeconds.class)
     private Long sentAt;
 
     private String header;
@@ -26,17 +33,18 @@ public final class WhatsappNotification {
     public WhatsappNotification() {}
 
     /**
-     * Returns wire {@code sent_at} timestamp.
+     * Returns when the message was sent, in Unix seconds.
      *
-     * @return wire {@code sent_at} timestamp
+     * @return send time in Unix seconds, or {@code null}
      */
     public Long getSentAt() { return sentAt; }
     /**
-     * Sets wire {@code sent_at} timestamp.
+     * Sets the send time.
      *
-     * @param sentAt wire {@code sent_at} timestamp
+     * @param sentAt send time in Unix seconds
      */
     public void setSentAt(Long sentAt) { this.sentAt = sentAt; }
+
 
     /**
      * Returns rendered notification header.
@@ -137,5 +145,16 @@ public final class WhatsappNotification {
          * @param url button target URL
          */
         public void setUrl(String url) { this.url = url; }
+    }
+
+    /** Reads {@code sent_at}, which the API sends as an ISO 8601 instant, as Unix seconds; numbers pass through. */
+    static final class EpochSeconds extends JsonDeserializer<Long> {
+        @Override
+        public Long deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+            if (parser.currentToken().isNumeric()) return parser.getLongValue();
+            String text = parser.getText().trim();
+            return text.chars().allMatch(Character::isDigit) && !text.isEmpty()
+                    ? Long.parseLong(text) : Instant.parse(text).getEpochSecond();
+        }
     }
 }

@@ -1,14 +1,14 @@
 # Assinafy Java SDK API Reference
 
-The SDK covers 147 production operations and the 157-operation staging superset published in the
-[production](https://api.assinafy.com.br/v1/docs) and [staging](https://api.angry-pisco.stage.assinafy.com.br/v1/docs) API documentation.
-Staging-only operations are marked below. Paths omit the `/v1` prefix, except
+The SDK covers the operations published in the [API documentation](https://api.assinafy.com.br/v1/docs) that an
+API key or OAuth application calls. The Authentication group — login, two-factor login and enrollment, social
+login, passwords and API keys — stays in the Assinafy app. Paths omit the `/v1` prefix, except
 for the OAuth protected-resource metadata, which the API serves at its host root.
 
 ## Client surface
 
 Construct with `new AssinafyClient(options)`, `AssinafyClient.create(apiKey, accountId[, configurator])`, or
-`AssinafyClient.fromConfig(map)`. The client exposes `accounts`, `users`, `auth`, `oauth`, `documents`,
+`AssinafyClient.fromConfig(map)`. The client exposes `accounts`, `users`, `oauth`, `documents`,
 `contracts`, `envelopes`, `scheduledSends`, `embed`, `signers`, `assignments`, `fields`, `templates`, `tags`, `webhooks`, and `signerSelf`.
 `getBaseUrl()` returns
 the normalized base URL; `getHttpClient()` exposes the configured OkHttp client for advanced integration and
@@ -33,7 +33,6 @@ as `id()`, `documents()`, and `secret()`; their nullable components preserve omi
 | Environment | Base URL |
 |---|---|
 | Production | `https://api.assinafy.com.br/v1` |
-| Staging | `https://api.angry-pisco.stage.assinafy.com.br/v1` |
 | Sandbox | `https://sandbox.assinafy.com.br/v1` |
 
 Set an API key with `AssinafyClientOptions.setApiKey`; it is sent as `X-Api-Key`. If no API key is set,
@@ -46,9 +45,8 @@ client's API key or bearer token. Routes that accept either a signer code or wor
 `...AsWorkspace` methods for the workspace form: `signerSelf.listDocumentsAsWorkspace`,
 `signerSelf.searchDocumentsAsWorkspace`, `fields.validateAsWorkspace`, and `fields.validateMultipleAsWorkspace`. The
 document verification and public-document lookup/token routes are public. Signer original downloads require a
-signer access code. Certified copies use the separate bearer download token, without workspace credentials. The four
-password/social-login entry points are also usable before authentication, as are the three OAuth endpoints that
-precede a token.
+signer access code. Certified copies use the separate bearer download token, without workspace credentials. The three
+OAuth endpoints that precede a token are also usable before authentication.
 
 An OAuth access token is a bearer credential: set it with `setToken` and it is sent as
 `Authorization: Bearer`. The API refuses an OAuth token supplied as `X-Api-Key` or in the query string. A token
@@ -83,13 +81,16 @@ when absent). Past the limit the API answers 429 with `Retry-After` in seconds, 
 `getRetryAfterSeconds()`. `getOAuthError()` carries the RFC 6749 error code of an OAuth failure, read from a flat
 `{ "error": string, "error_description": string }` body or from a `WWW-Authenticate` challenge; on an
 `insufficient_scope` rejection `getRequiredScope()` names the scope to reconnect with.
-`ValidationException.getErrors()` returns structured validation details when present.
+`ApiException.getErrors()` lists the response's field-level refusals as `FieldError(field, code, message)`
+records (empty when the refusal names no field). `ValidationException.getErrors()` returns client-side
+validation details when present.
 
 The standard error body is `{ "status": integer, "message": string, "data": object|null, "code"?: string,
 "errors"?: [{ "field": string, "code": string, "message": string }] }`. Field codes include `Required`,
 `UnknownField` and `Invalid`; actionable refusal codes include `PlanRestricted`, `InsufficientScope`,
 `DocumentNotReady`, `TagInUse`, `ContractChanged`, `EnvelopeOpen`, `CreditCeilingExceeded` and
-`IdempotencyKeyInUse`. Signer refusals include `SignerDataUnconfirmed`, `DigitalCertificateRequired`,
+`IdempotencyKeyInUse`; a Free-plan workspace past its daily signer email limit answers 429
+`FreePlanEmailLimit` with `Retry-After`. Signer refusals include `SignerDataUnconfirmed`, `DigitalCertificateRequired`,
 `EmailVerificationRequired`, `WhatsappVerificationRequired` and `IdentityVerificationRequired`. Read the top-level string code with `ApiException.getCode()` (null when absent); do not branch on translated messages. Callers should
 handle both 400 and 422 as validation failures. A blocked account deletion may also include
 `restrictions: [{ "code": "ActivePaidSubscription"|"PendingDocuments", "message": string,
@@ -128,18 +129,7 @@ null to clear a value.
 | `AccountPayload` | `name*` on create (`string`), `name` on update; `notification_sender_type` (`User` or `Account`) |
 | Account delete | `{ "force": boolean }`; `true` also cancels an active paid subscription |
 | Account logo upload | `multipart/form-data` with binary image `file*` |
-| Document upload | `multipart/form-data` with PDF `file*`, at most 25 MB and 2,000 pages |
-| Login | `{ "email": string*, "password": string* }` |
-| Two-factor login | `{ "mfa_token": string*, "code": string* }`; `code` is a 6-digit authenticator code or a recovery code |
-| Authenticator enrollment | `{ "label": string? }` |
-| Authenticator confirmation | `{ "id": string*, "code": string*, "password": string?, "reauth_code": string? }`; `password` or `reauth_code` only when replacing a confirmed method |
-| Recovery-code regeneration, two-factor method removal | `{ "password": string?, "code": string? }`; at least one is required |
-| `SocialLoginPayload` | `{ "provider": "google"*, "token": string*, "has_accepted_terms": boolean* }` |
-| Link social login | `{ "provider": "google"*, "token": string* }` |
-| Password-reset request | `{ "email": string* }` |
-| Password reset | `{ "email": string*, "token": string?, "new_password": string* }` |
-| Password change | `{ "email": string*, "password": string*, "new_password": string* }` |
-| API-key creation | `{ "password": string* }` |
+| Document upload | `multipart/form-data` with `file*`: a PDF, or a `.doc`, `.docx` or `.odt` file converted to PDF; at most 25 MB and 2,000 pages |
 | Document rename | `{ "name": string* }`, maximum 255 characters |
 | Document tag replace/append | `{ "tags": [tagId, ...] }` |
 | `DocumentContractInput` | Non-empty partial contract terms or amendment link; properties and null semantics are listed under [Tracked contracts](#tracked-contracts) |
@@ -156,14 +146,14 @@ null to clear a value.
 | Signer verification (Email or Whatsapp) | `{ "verification-code": string* }` |
 | Biometric session start | `{ "consent": true* }`; explicit signer consent is required |
 | Biometric review decision | `{ "decision": "Approved"\|"Rejected"*, "note": string\|null? }`; note at most 2000 characters |
-| `ConfirmSignerDataPayload` | `email?`, `whatsapp_phone_number?`, `has_accepted_terms?`; legacy `full_name`/`government_id` setters remain available, subject to server validation |
+| `ConfirmSignerDataPayload` | `email?`, `whatsapp_phone_number?`, `has_accepted_terms?`; the API ignores the deprecated `full_name`/`government_id` setters (update the contact with `signers.update`) |
 | `CreateFieldPayload` | `{ "type": string*, "name": string*, "regex": string\|null?, "is_required": boolean? }` |
 | `UpdateFieldPayload` | Any of `name`, `regex`, `is_active`; `clearRegex()` explicitly sends `"regex": null` |
 | Single field validation | `{ "value": any* }` |
 | `FieldValidationPayload[]` | `[{ "field_id": string*, "value": any* }, ...]` |
 | `CreateTagPayload` | `{ "name": string*, "color": six-digit-hex\|null? }`; name is at most 64 characters |
 | `UpdateTagPayload` | Any of `name`, `color`; `clearColor()` deliberately sends `"color": null` |
-| Signature image upload | Raw PNG bytes; query `type=signature\|initial`, optional `reuse=true\|false` |
+| Signature image upload | Raw PNG or JPEG bytes; query `type=signature\|initial`, optional `reuse=true\|false` |
 | OAuth token exchange | `application/x-www-form-urlencoded` with `grant_type=authorization_code`*, `code`*, `redirect_uri`*, `code_verifier`*, `client_id`*, `client_secret`?, `resource` |
 | OAuth token refresh | `application/x-www-form-urlencoded` with `grant_type=refresh_token`*, `refresh_token`*, `client_id`*, `client_secret`? |
 | OAuth token revocation | `application/x-www-form-urlencoded` with `token`*, `token_type_hint` (`access_token`\|`refresh_token`)?, `client_id`*, `client_secret`? |
@@ -249,7 +239,7 @@ lets the API infer the other. `Email` verification pairs with `Email`, `Whatsapp
 Sequential `step` values must be positive, contiguous from 1, and supplied for every signer when used.
 
 `DigitalCertificate` requires `method: "virtual"`, the account feature, a CPF/CNPJ in the signer's
-`government_id`, and a step that contains only that signer. It adds 0.5 credits per signer
+`government_id`, and a step that contains only that signer. It adds 0.45 credits per signer
 (`SignatureDigitalCertificate`) plus notification cost. The certificate flow completes the signer's virtual
 item; the ordinary field-signing endpoint refuses certificate signers, so a certificate signer cannot complete
 a `collect` assignment.
@@ -319,10 +309,12 @@ When protected-resource metadata publishes a different canonical identifier, pas
 and the six-argument `exchangeAuthorizationCode(..., resource)` overload. Both values must match exactly
 or the API returns `invalid_target`. Use `setAuthorizationEndpoint(...)` for the authorization endpoint
 published by that environment's authorization server; it must use HTTPS without credentials, query or fragment.
-Add `setNonce(...)` when requesting `openid`. The default production resource is `https://api.assinafy.com.br`.
-Staging publishes `https://api.elated-rosettes.stage.assinafy.com.br` as its resource and
-`https://auth.frosty-treacle.stage.assinafy.com.br` as its authorization server; validate callback `iss` against
-that environment's issuer. Metadata and discovery must come from trusted configured origins.
+Add `setNonce(...)` when requesting `openid`. Without an override the URL targets the authorization server of the
+configured environment: `https://auth.assinafy.com.br` for production (resource `https://api.assinafy.com.br`) and
+`https://auth-sandbox.assinafy.com.br` for the sandbox (resource `https://sandbox.assinafy.com.br`). Validate
+callback `iss` against that issuer. Metadata and discovery must come from trusted configured origins. The token
+and revoke requests authenticate the application in their form body and never carry the client's API key or
+bearer token.
 
 | Scope | Grants |
 |---|---|
@@ -495,8 +487,9 @@ New or changed `url` values must be absolute HTTPS URLs that no other endpoint o
 legacy HTTP URL remains valid for exact lookup and deletion. The API rejects private or reserved hosts and
 does not follow delivery redirects. `is_active` defaults to
 `true` and `signing_enabled` to `false` on create. Enabling signing generates a secret when the endpoint has
-none and keeps the current one otherwise; disabling it discards the secret. A signed endpoint creation returns
-`secret` once: store `endpoint.secret()` immediately, including with OAuth. List/view/update responses omit it.
+none and keeps the current one otherwise; disabling it discards the secret. A signed endpoint creation, or an update that enables
+signing, returns `secret` once: store `endpoint.secret()` immediately, including with OAuth. List and view
+responses, and other updates, omit it.
 Only API keys and user sessions may retrieve it later. OAuth apps can rotate it with `webhooks:write`.
 `WebhookEndpoint` keeps its original nine-argument constructor and the ten-argument creation-secret
 constructor. The canonical record also exposes `resource`, `is_held`, and `held_since`.
@@ -530,8 +523,8 @@ keys are:
 | Operation group | Supported query parameters |
 |---|---|
 | Paginated lists | `page`, `per-page` (default 20, maximum 50 unless the endpoint specifies otherwise) |
-| Documents list | `status`, `method` (`virtual\|collect`), `search`, comma-separated tag IDs in `tags` (all IDs must match), `sort` (`name` or `updated_at`), pagination |
-| Document search | `search`, `status`, pagination |
+| Documents list | `status`, `method` (`virtual\|collect`), `search`, comma-separated tag IDs in `tags` (all IDs must match), `envelope_id`, `sort` (`name` or `updated_at`), pagination |
+| Document search | `search`, `status`, `envelope_id`, `sort`, pagination |
 | Assignments list | `accountId` (set from the account override or client default), `sort`, `page`, `per-page` |
 | Document activities | `sort=id` for oldest first or `sort=-id` for newest first (default), `page`, `per-page`; use `activitiesPage` for metadata |
 | Contracts list | `status` (comma-separated), `counterparty`, `search`, `end_date_from`, `end_date_to`, `ending_within_days`, `external_system`, `external_id`, `sort` (`end_date` or `updated_at`, prefixed with `-` for descending), `expand=document`, pagination |
@@ -554,16 +547,9 @@ Properties marked nullable or contextual may be null or absent. Date/time string
 
 | Java model / wire schema | Complete `data` properties |
 |---|---|
-| `WorkspaceAccount` / Account | `resource`, `id`, `name`, `primary_color?`, `secondary_color?`, `notification_sender_type` (`User\|Account`), `roles[]`, `is_delete_allowed`, `limits?` (currently `webhook_endpoints`; detail only and forward-compatible), `created_at` |
+| `WorkspaceAccount` / Account | `resource`, `id`, `name`, `primary_color?`, `secondary_color?`, `notification_sender_type` (`User\|Account`), `roles[]`, `is_delete_allowed`, `limits?` (currently `webhook_endpoints`; detail only and forward-compatible), `signing_features?` (with `expand=signing_features`), `created_at` |
 | `AccountTheme` | `account_name`, `primary_color`, `secondary_color?`, `logo` |
 | `User` | `id`, `name`, `email`, `telephone?`, `government_id?`, `is_email_verified`, `has_accepted_terms`, `is_password_set` (`false` for a social-login-only account), `is_mfa_enabled`, `created_at`, `to_be_deleted_at?` |
-| `AuthenticationResult` | `access_token`, `user` (`User`), `accounts[]` (stored as `WorkspaceAccount`; authentication populates `id`, `name`, `roles`, `is_delete_allowed`, `created_at`); a login for a user with two-factor authentication carries `mfa_token` instead of `access_token` |
-| `MfaMethods` | `methods[]` (`MfaMethods.Method`: `id`, `type` such as `Totp`, `label?`, `confirmed_at?`, `last_used_at?`), `recovery_codes_remaining` |
-| `TotpEnrollment` | `id`, `secret` (base32, returned only once), `provisioning_uri` (`otpauth://` URI for a QR code) |
-| Recovery codes | `{ "recovery_codes": [string, ...] }`; the SDK returns the list. Shown only once |
-| Two-factor method removal | `{ "is_mfa_enabled": boolean }`; the SDK returns the boolean |
-| `ApiKeyResponse` | `api_key` (full only on creation, masked on read, null when none exists) |
-| `EmailResponse` | `email` |
 | `NotificationPreferences` | The 13 boolean keys listed above |
 | `DocumentStatsRow` | `period` (`YYYY-MM` or `YYYY-MM-DD`), `documents_uploaded`, `documents_sent`, `signature_requests`, `signature_requests_notification_email`, `signature_requests_notification_whatsapp`, `signature_requests_notification_bypass`, `signature_requests_verification_email`, `signature_requests_verification_whatsapp`, `signature_requests_verification_bypass`, `signature_requests_verification_digital_certificate`, `signature_requests_viewed`, `signature_requests_completed`, `documents_certified` |
 | `Signer` | `resource`, `id`, `full_name`, `email?`, `whatsapp_phone_number?`, `government_id?`, `has_accepted_terms`; contextual fields: `has_signature`, `has_initial`, `is_signature_reusable`, `verification_method`, `identity_verification_status?` (`Pending\|InReview\|Approved\|Declined\|Expired\|Abandoned`), `notification_methods[]`, `step`, `notified`, `completed`, `notification_history[]` |
@@ -585,7 +571,7 @@ Properties marked nullable or contextual may be null or absent. Date/time string
 | `CostEstimateBreakdownItem` | `code`, `name`, `cost`, `quantity`, `unit_cost` |
 | `ResendResult` | `is_sent`, `document_id`, `signer_id` |
 | `ResendCostEstimate` | Documented `CostEstimate` fields; also accepts compact `total`, `breakdown[]` (`code`, `name`, `cost`), `credit_balance`, `has_sufficient_credits` |
-| `WhatsappNotification` | `sent_at` (Unix seconds), `header`, `body`, `buttons[]` (`text`), `phone_number`, `signer_id` |
+| `WhatsappNotification` | `sent_at` (ISO 8601 on the wire; `getSentAt()` returns Unix seconds), `header`, `body`, `buttons[]` (`text`), `phone_number`, `signer_id` |
 | `DocumentDetails` / Document | `resource`, `id`, `account_id`, `template_id?`, `name`, `status`, `artifacts`, `is_closed`, `signing_url`, `verification_code?`, `verification_url?`, `has_contract?` (workspace detail with contract tracking only), `decline_reason?`, `declined_by?`, `tags[]`, `assignment?`, `pages[]`, `created_at`, `updated_at`; public/signer contexts can add `page_count`, `created_by`, `current_signer`, `download_url`, `download_final_url`, `activities`; `is_signer_access_closed`, `certified_copy`; expansions `envelope_id`, `envelope` |
 | `DocumentListItem` | `resource`, `id`, `account_id`, `template_id?`, `name`, `status`, `artifacts`, `is_closed`, `signing_url`, `verification_code?`, `verification_url?`, `decline_reason?`, `declined_by?`, `tags[]`, `assignment?`, `pages[]`, `created_at`, `updated_at`; lightweight search may omit expanded relationships |
 | `DocumentArtifacts` | URL map keyed by `original`, `certificated`, `certificate-page`, `pades`, `bundle`, and contextual `thumbnail` |
@@ -612,7 +598,7 @@ Properties marked nullable or contextual may be null or absent. Date/time string
 | `WebhookEvent` | Webhook delivery body; see [Webhook deliveries](#webhook-deliveries) |
 | `WebhookDispatch` | `resource`, `id`, `event`, `activity_id`, `endpoint?`, `endpoint_id?`, `payload?`, `delivered`, `webhook_id?`, `attempt?`, `kind` (`scheduled\|probe\|manual`), `will_retry`, `http_status?`, `response_body?`, `error?`, `created_at`, `updated_at`, `duration_ms?` |
 | `WebhookEventTypeInfo` | `id`, `description` |
-| `AcceptTermsResponse` | Optional response fields `full_name`, `email`, `has_accepted_terms`; the documented success payload has no data, so the Java return may be null |
+| `AcceptTermsResponse` | `full_name`, `email`, `has_accepted_terms`; an empty `data` returns null |
 | `VerifyEmailResponse` | Optional response fields `message`, `access_token`; the documented success payload has no data, so the Java return may be null |
 | `PaginationMeta` | `current_page`, `per_page`, `total`, `last_page` (built from response headers, not envelope `data`) |
 | `OAuthTokens` | `access_token`, `token_type` (`Bearer`), `expires_in` (seconds), `refresh_token?` (only with `offline_access`; a refresh always returns a new one), `scope` (space-separated, never contains `offline_access`), `id_token?` (only with `openid`), `issued_token_type?` (RFC 8693 token type URI, when supplied) |
@@ -669,26 +655,6 @@ documented error codes; the platform may additionally return global transport st
 | **GET** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name}` | `assignments.downloadIdentityVerificationImage(documentId, assignmentId, signerId, name)` | Evidence image name | Raw `byte[]` | 200, 401, 404, 500 |
 | **POST** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/review` | `assignments.reviewIdentityVerification(documentId, assignmentId, signerId, decision, note)` | Biometric review decision | `SignerIdentityReview` | 200, 400, 401, 404, 500 |
 
-### Authentication — 15 operations
-
-| Operation | SDK method | Request | Return | Statuses |
-|---|---|---|---|---|
-| **POST** `/login` | `auth.login(email, password)` | Login | `AuthenticationResult` | 200, 400, 500 |
-| **POST** `/authentication/mfa/verify` | `auth.verifyMfa(mfaToken, code)` | Two-factor login | `AuthenticationResult` | 200, 400, 401, 500 |
-| **GET** `/users/self/mfa` | `auth.listMfaMethods()` | — | `MfaMethods` | 200, 401, 500 |
-| **POST** `/users/self/mfa/totp` | `auth.startTotpEnrollment(label)` | Authenticator enrollment | `TotpEnrollment` | 200, 401, 500 |
-| **PUT** `/users/self/mfa/totp/confirm` | `auth.confirmTotpEnrollment(methodId, code, password, reauthCode)` | Authenticator confirmation | `List<String>` recovery codes | 200, 400, 401, 404, 500 |
-| **POST** `/users/self/mfa/recovery-codes` | `auth.regenerateRecoveryCodes(password, code)` | Recovery-code regeneration | `List<String>` recovery codes | 200, 400, 401, 500 |
-| **DELETE** `/users/self/mfa/{customId}` | `auth.removeMfaMethod(methodId, password, code)` | Two-factor method removal | `boolean` `is_mfa_enabled` | 200, 400, 401, 404, 500 |
-| **POST** `/authentication/social-login` | `auth.socialLogin(payload)` | `SocialLoginPayload` | `AuthenticationResult` | 200, 400, 500 |
-| **POST** `/auth/link-social-login` | `auth.linkSocialLogin(provider, token)` | Link social login | `void` | 200, 400, 401, 500 |
-| **PUT** `/authentication/request-password-reset` | `auth.requestPasswordReset(email)` | Password-reset request | `EmailResponse` | 200, 500 |
-| **PUT** `/authentication/reset-password` | `auth.resetPassword(email, token, newPassword)` | Password reset | `EmailResponse` | 200, 400, 500 |
-| **PUT** `/authentication/change-password` | `auth.changePassword(email, password, newPassword)` | Password change | `EmailResponse` | 200, 400, 401, 500 |
-| **GET** `/users/api-keys` | `auth.getApiKey()` | — | `ApiKeyResponse` (`api_key` may be null) | 200, 401, 500 |
-| **POST** `/users/api-keys` | `auth.createApiKey(password)` | API-key creation | `ApiKeyResponse` | 200, 401, 500 |
-| **DELETE** `/users/api-keys` | `auth.deleteApiKey()` | — | `void` | 200, 401, 500 |
-
 ### Contracts — 6 operations
 
 | Operation | SDK method | Request | Return | Statuses |
@@ -700,20 +666,21 @@ documented error codes; the platform may additionally return global transport st
 | **POST** `/accounts/{accountId}/documents/{documentId}/contract/renew` | `contracts.renew(documentId[, payload][, accountId])` | Optional `ContractRenewalPayload` | `DocumentContract` | 200, 400, 401, 403, 404, 409, 500 |
 | **POST** `/accounts/{accountId}/documents/{documentId}/contract/terminate` | `contracts.terminate(documentId[, payload][, accountId])` | Optional `ContractTerminationPayload` | `DocumentContract` | 200, 400, 401, 403, 404, 409, 500 |
 
-### Documents — 18 operations
+### Documents — 19 operations
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
 | **GET** `/accounts/{accountId}/documents` | `documents.list([params][, accountId])` | Document-list query | `PaginatedResult<DocumentListItem>` | 200, 401, 500 |
-| **POST** `/accounts/{accountId}/documents` | `documents.upload(file or bytes, ...[, accountId])` | Multipart PDF `file` | `DocumentDetails` | 200, 400, 401, 500 |
+| **POST** `/accounts/{accountId}/documents` | `documents.upload(file or bytes, ...[, accountId])` | Multipart `file`: PDF, DOC, DOCX or ODT | `DocumentDetails` | 200, 400, 401, 500 |
 | **GET** `/accounts/{accountId}/documents/search` | `documents.search(params[, accountId])` | Document-search query | `PaginatedResult<DocumentListItem>` | 200, 401, 500 |
 | **GET** `/documents/statuses` | `documents.statuses()` | — | `List<DocumentStatus>` | 200, 401, 500 |
 | **GET** `/documents/{documentId}` | `documents.details(documentId)` / `get(documentId)` | — | `DocumentDetails` | 200, 401, 404, 500 |
 | **DELETE** `/documents/{documentId}` | `documents.delete(documentId)` | — | `void` | 200, 401, 404, 500 |
+| **PUT** `/documents/{documentId}/cancel` | `documents.cancel(documentId)` | — | `DocumentDetails` (status `rejected_by_user`) | 200, 400, 401, 403, 404, 409 (`EnvelopeOpen`, `DocumentClosed`), 500 |
 | **PATCH** `/documents/{documentId}` | `documents.rename(documentId, name)` | Document rename | `DocumentDetails` | 200, 400, 401, 404, 500 |
 | **GET** `/documents/{documentId}/download/{artifactName}` | `documents.download(documentId[, artifactName])` | Artifact path value | Raw `byte[]` | 200, 401, 404, 500 |
 | **GET** `/documents/{documentSignatureHash}/verify` | `documents.verify(hash)` | — | `DocumentVerification` | 200, 500 |
-| **GET** `/documents/{documentId}/activities` | `documents.activities(documentId[, sort])` | Optional `sort=id\|-id` | `List<DocumentActivity>` | 200, 401, 500 |
+| **GET** `/documents/{documentId}/activities` | `documents.activities(documentId[, sort])` (first page); `documents.activitiesPage(documentId, params)` | Optional `sort=id\|-id`, `page`, `per-page` (max 50) | `List<DocumentActivity>` / `PaginatedResult<DocumentActivity>` | 200, 401, 500 |
 | **GET** `/documents/{documentId}/thumbnail` | `documents.thumbnail(documentId)` | — | Raw `byte[]` | 200, 401, 404, 500 |
 | **GET** `/documents/{documentId}/pages/{pageId}/download` | `documents.downloadPage(documentId, pageId)` | — | Raw `byte[]` | 200, 401, 404, 500 |
 | **GET** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.listTags(documentId[, accountId])` | — | `List<Tag>` | 200, 401, 500 |
@@ -740,7 +707,7 @@ documented error codes; the platform may additionally return global transport st
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **POST** `/oauth/token` (`authorization_code`) | `oauth.exchangeAuthorizationCode(clientId, clientSecret, code, redirectUri, codeVerifier)` | OAuth token exchange | `OAuthTokens` | 200, 400, 401, 500 |
+| **POST** `/oauth/token` (`authorization_code`) | `oauth.exchangeAuthorizationCode(clientId, clientSecret, code, redirectUri, codeVerifier[, resource])` | OAuth token exchange | `OAuthTokens` | 200, 400, 401, 500 |
 | **POST** `/oauth/token` (`refresh_token`) | `oauth.refreshToken(clientId, clientSecret, refreshToken)` | OAuth token refresh | `OAuthTokens` | 200, 400, 401, 500 |
 | **POST** `/oauth/revoke` | `oauth.revoke(clientId, clientSecret, token[, tokenTypeHint])` | OAuth token revocation | `void` | 200, 401, 500 |
 | **GET** `/oauth/userinfo` | `oauth.userInfo()` | — | `OAuthUserInfo` | 200, 401, 403, 500 |
@@ -777,19 +744,19 @@ intended application policy; it does not update an existing signer.
 | **GET** `/signers/identity-verification` | `signerSelf.getIdentityVerification(signerAccessCode)` | Signer access code | `IdentityVerificationStatus` | 200, 401, 500 |
 | **POST** `/signers/identity-verification` | `signerSelf.startIdentityVerification(signerAccessCode, consent)` | Biometric session start + signer access code | `IdentityVerificationSession` | 200, 400, 401, 500 |
 | **GET** `/signers/{signerId}/document` | `signerSelf.getCurrentDocument(signerId, signerAccessCode)` | Signer access code | `DocumentDetails` | 200, 401, 404, 500 |
-| **GET** `/sign` | `signerSelf.getSign(signerAccessCode[, hasAcceptedTerms])` | Signer access code; optional flag | `DocumentDetails` | 200, 400, 401, 409, 500 |
-| **POST** `/documents/{documentId}/assignments/{assignmentId}` | `assignments.signEntries(documentId, assignmentId, signerAccessCode, entries)` / `sign(...)` | Collect submission | `void` | 200, 400, 401, 409, 500 |
+| **GET** `/sign` | `signerSelf.getSign(signerAccessCode[, hasAcceptedTerms[, expand, documentId]])` | Signer access code; optional flag, `expand=envelope`, `document_id` | `DocumentDetails` | 200, 400, 401, 409, 500 |
+| **POST** `/documents/{documentId}/assignments/{assignmentId}` | `assignments.signEntries(documentId, assignmentId, signerAccessCode, entries)` / `sign(...)` | Collect entries; `[]` for a virtual assignment (an empty list or null) | `void` | 200, 400, 401, 409, 500 |
 | **PUT** `/documents/{documentId}/assignments/{assignmentId}/reject` | `assignments.decline(documentId, assignmentId, signerAccessCode, reason)` | Assignment decline | `void` | 200, 401, 500 |
 | **PUT** `/signers/documents/sign-multiple` | `signerSelf.signMultiple(signerAccessCode, documentIds)` | Multi-sign | `void` | 200, 401, 500 |
 | **PUT** `/signers/documents/decline-multiple` | `signerSelf.declineMultiple(signerAccessCode, documentIds, reason)` | Multi-decline | `void` | 200, 401, 500 |
 | **POST** `/verify` | `signerSelf.verifyEmail(code, signerAccessCode)` / `verifyWhatsapp(...)` | Signer verification | `VerifyEmailResponse` or null for `data: []` | 200, 400, 401, 429, 500 |
 | **PUT** `/documents/{documentId}/signers/confirm-data` | `signerSelf.confirmSignerData(documentId, signerAccessCode, payload)` | `ConfirmSignerDataPayload` | `Signer` or null for `data: []` | 200, 401, 500 |
 | **PUT** `/signers/accept-terms` | `signerSelf.acceptTerms(signerAccessCode)` | Signer access code | `AcceptTermsResponse` or null | 200, 401, 500 |
-| **POST** `/signature` | `signerSelf.uploadSignature(signerAccessCode, bytes, type[, reuse])` | Raw PNG + query | `void` | 200, 401, 500 |
+| **POST** `/signature` | `signerSelf.uploadSignature(signerAccessCode, bytes, type[, reuse])` | Raw PNG or JPEG + query | `void` | 200, 401, 500 |
 | **GET** `/signature/{signatureType}` | `signerSelf.downloadSignature(signerAccessCode, type)` | Signer access code | Raw `byte[]` | 200, 401, 404, 500 |
 | **GET** `/signers/{signerId}/documents` | `signerSelf.listDocuments(signerId, signerAccessCode[, params])`; workspace form `signerSelf.listDocumentsAsWorkspace(signerId, params)` | Signer access code or workspace credentials, pagination | `PaginatedResult<DocumentDetails>` | 200, 401, 500 |
 | **GET** `/signers/{signerId}/documents/search` | `signerSelf.searchDocuments(signerId, signerAccessCode, search)`; workspace form `signerSelf.searchDocumentsAsWorkspace(signerId, search)` | Signer access code or workspace credentials, search | `PaginatedResult<DocumentDetails>` | 200, 401, 500 |
-| **GET** `/signers/{signerId}/documents/{documentId}/download/{artifactName}` | `signerSelf.downloadDocument(signerId, documentId, artifactName)` | — | Raw `byte[]` | 200, 404, 500 |
+| **GET** `/signers/{signerId}/documents/{documentId}/download/{artifactName}` | `signerSelf.downloadDocument(signerId, documentId, "original", signerAccessCode)` | `signer-access-code` query; `original` only | Raw `byte[]` | 200, 404, 500 |
 
 ### Tags — 4 operations
 
@@ -935,7 +902,8 @@ Every body has this shape, parsed as `WebhookEvent`:
 }
 ```
 
-`message` is reserved and currently null; `payload` and `origin` may be null. `created_at`, and the `*_at`
+`message` is reserved and currently null; `payload` and `origin` may be null, and a `payload` that records
+nothing can arrive as `[]` (the SDK reads it as null). `created_at`, and the `*_at`
 fields inside `subject` and `object`, are Unix seconds. `subject` and `object` are polymorphic and include
 `type` (`User`, `Signer`, `Account`, `Document`, or `Template`) followed by that resource's fields. Document
 objects include expanded assignment/pages. Account objects omit integration dispatch history.
@@ -951,6 +919,8 @@ The event catalog includes:
 | `document_ready` | Account | Document | — |
 | `document_processing_failed` | Account | Document | `error_message` |
 | `signature_requested` | User | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` |
+| `signature_reminder_sent` | Document | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (one event per method) |
+| `signature_request_delivery_failed` | Signer | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (WhatsApp delivery failures only) |
 | `signer_created` | User | Signer | `signer_full_name` |
 | `signer_email_verified` | Signer | Document | `signer_full_name`, `signer_email` |
 | `signer_whatsapp_verified` | Signer | Document | `signer_full_name`, `signer_whatsapp_phone_number` |
@@ -964,6 +934,8 @@ The event catalog includes:
 | `signer_signed_document` | Signer | Document | `signer_full_name` |
 | `signer_rejected_document` | Signer | Document | `signer_full_name` |
 | `user_rejected_document` | User | Document | `user_name` |
+| `document_expiring` | Document | Document | — |
+| `document_expired` | Document | Document | — |
 | `template_created` | User | Template | — |
 | `template_processed` | User | Template | — |
 | `template_processing_failed` | Account | Template | `error_message` |
@@ -1076,7 +1048,8 @@ contains boolean `DigitalCertificate`, `VerificationIdDocumentFaceMatchBasic`, `
 `VerificationBypass`, and `Embed`. Features do not guarantee sufficient credits or eligibility at send time.
 `documents.details(id, params)` supports `expand=envelope_id,envelope`. The expanded envelope is its ID/name;
 other `DocumentEnvelope` components are null. `contracts.related(id, params, accountId)` supports `expand=document`.
-`documents.thumbnail(id, artifact)` and `downloadPage(id, pageId, artifact)` select `original` or `certificated`.
+`documents.thumbnail(id, artifact)` and `downloadPage(id, pageId, artifact)` render the signed document with
+`certificated`; any other value, or null, renders the original.
 
 ### Embedded signing
 
@@ -1132,8 +1105,6 @@ secret and a 24-hour previous-secret expiration. Store the new secret immediatel
 
 ## Scheduled sends, watchers and delivery history
 
-These ten operations are published on staging. Production availability depends on deployment; an HTTP 404
-router response means that operation is not installed there. Existing immediate-send methods remain available.
 Account-scoped overloads accept an optional account ID and otherwise use the configured workspace.
 
 | Operation | SDK method | Request | Return | Statuses |
@@ -1141,13 +1112,13 @@ Account-scoped overloads accept an optional account ID and otherwise use the con
 | **POST** `/documents/{documentId}/scheduled-sends` | `assignments.schedule(documentId, payload, sendAt)` | Assignment create plus `send_at` | `ScheduledSend` | 200, 400, 401, 403, 404, 500 |
 | **POST** `/accounts/{accountId}/scheduled-sends` | `envelopes.schedule(payload, sendAt[, accountId])` | Envelope create plus `send_at`; no idempotency key | `ScheduledSend` | 200, 400, 401, 403, 404, 500 |
 | **GET** `/accounts/{accountId}/scheduled-sends` | `scheduledSends.list([params][, accountId])` | Optional `document_id`, `page`, `per-page` | `PaginatedResult<ScheduledSend>` | 200, 400, 401, 403, 404, 500 |
-| **PUT** `/accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel` | `scheduledSends.cancel(id[, accountId])` | Empty JSON object | `ScheduledSend` | 200, 401, 403, 404, 409, 500 |
-| **PUT** `/accounts/{accountId}/scheduled-sends/{scheduledSendId}/send` | `scheduledSends.sendNow(id[, accountId])` | Empty JSON object | `ScheduledSend` | 200, 400, 401, 403, 404, 409, 500 |
+| **PUT** `/accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel` | `scheduledSends.cancel(id[, accountId])` | Empty body | `ScheduledSend` | 200, 401, 403, 404, 409, 500 |
+| **PUT** `/accounts/{accountId}/scheduled-sends/{scheduledSendId}/send` | `scheduledSends.sendNow(id[, accountId])` | Empty body; a refusal leaves the job pending | `ScheduledSend` | 200, 400, 401, 403, 404, 409, 500 |
 | **GET** `/documents/{documentId}/signer-capacities` | `assignments.signerCapacities(documentId)` | — | `List<SignerCapacity>` | 200, 401, 403, 404, 500 |
 | **GET** `/documents/{documentId}/watchers` | `documents.listWatchers(documentId)` | — | `List<Signer>` | 200, 401, 403, 404, 500 |
 | **PUT** `/documents/{documentId}/watchers` | `documents.setWatchers(documentId, ids)` | `{ "watcher_ids": ["contact-id"] }`; empty list clears | `List<Signer>` | 200, 400, 401, 403, 404, 500 |
 | **GET** `/documents/{documentId}/notification-history` | `documents.notificationHistory(documentId)` | — | `List<SignerNotificationHistory>` | 200, 401, 403, 404, 500 |
-| **POST** `/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` | `envelopes.estimateResendCost(envelopeId, signerId[, accountId])` | Empty JSON object | `ResendCostEstimate` | 200, 401, 403, 404, 500 |
+| **POST** `/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` | `envelopes.estimateResendCost(envelopeId, signerId[, accountId])` | Empty body | `ResendCostEstimate` | 200, 401, 403, 404, 500 |
 
 ### Scheduling
 
@@ -1163,7 +1134,8 @@ Only one pending/processing scheduled send may include a given document.
 The server checks due jobs every five minutes and revalidates the original member's permissions, contacts,
 features, balance and credit ceiling when sending. Automatic failure stores `failure_reason` and emails the
 scheduling member, or active owners if that member left. No other member impersonates the departed sender.
-`sendNow` executes immediately; a refusal leaves the send pending, without a failure email. Only pending jobs
+`sendNow` executes immediately; a refusal leaves the send pending, without a failure email. While a Free-plan
+workspace's daily signer email limit holds a pending send back, `next_attempt_at` says when it is retried. Only pending jobs
 can be cancelled or sent; other states return 409. Scheduling has no idempotency-key support and the SDK
 never retries these mutations. List returns all statuses, newest first, with header pagination (20 per page
 by default). OAuth needs `documents:write` for all five scheduling operations, including listing.
@@ -1178,6 +1150,7 @@ Complete unwrapped `ScheduledSend` response:
   "document_ids": ["document-id"],
   "status": "pending",
   "send_at": "2027-01-01T12:00:00Z",
+  "next_attempt_at": null,
   "assignment_id": null,
   "envelope_id": null,
   "failure_reason": null,

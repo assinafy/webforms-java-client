@@ -6,6 +6,7 @@ import com.assinafy.sdk.exceptions.ValidationException;
 import com.assinafy.sdk.models.PaginatedResult;
 import com.assinafy.sdk.models.PaginationMeta;
 import com.assinafy.sdk.models.Patterns;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JavaType;
@@ -17,10 +18,10 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
-import okhttp3.ResponseBody;
 import okio.BufferedSink;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -40,8 +41,11 @@ public abstract class BaseResource {
     /** JSON request-body media type used by resource methods. */
     protected static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
-    /** Query-parameter name carrying a signer's short-lived access code on signer-facing endpoints. */
-    protected static final String SIGNER_ACCESS_CODE = "signer-access-code";
+    /**
+     * Query-parameter name carrying a signer's short-lived access code on signer-facing endpoints. The client
+     * sends no workspace credentials on a request that carries it.
+     */
+    public static final String SIGNER_ACCESS_CODE = "signer-access-code";
 
     /** Shared HTTP client configured by {@link com.assinafy.sdk.AssinafyClient}. */
     protected final OkHttpClient httpClient;
@@ -57,6 +61,8 @@ public abstract class BaseResource {
     private static ObjectMapper createObjectMapper() {
         ObjectMapper mapper = new ObjectMapper();
         mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        // The API serializes an empty object as [] in places (an empty payload, metadata or counts map).
+        mapper.configure(DeserializationFeature.ACCEPT_EMPTY_ARRAY_AS_NULL_OBJECT, true);
         return mapper;
     }
 
@@ -130,6 +136,43 @@ public abstract class BaseResource {
                     "Account ID is required. Provide it as a parameter or set a default in the client.");
         }
         return requireId(id, "Account ID");
+    }
+
+    /**
+     * Builds the {@code /accounts/{accountId}} path prefix for an explicit account or the configured default.
+     *
+     * @param explicit explicit account identifier, or {@code null} for the default
+     * @return validated account path prefix
+     * @throws ValidationException when neither a valid explicit nor default identifier is available
+     */
+    protected String accountPath(String explicit) {
+        return "/accounts/" + accountId(explicit);
+    }
+
+    /**
+     * Builds the {@code /documents/{documentId}/assignments/{assignmentId}} path.
+     *
+     * @param documentId required document identifier
+     * @param assignmentId required assignment identifier
+     * @return validated assignment path
+     * @throws ValidationException when an identifier is blank or not URL-safe
+     */
+    protected String assignmentPath(String documentId, String assignmentId) {
+        return "/documents/" + requireId(documentId, "Document ID")
+                + "/assignments/" + requireId(assignmentId, "Assignment ID");
+    }
+
+    /**
+     * Builds the {@code /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}} path.
+     *
+     * @param documentId required document identifier
+     * @param assignmentId required assignment identifier
+     * @param signerId required signer identifier
+     * @return validated assignment-signer path
+     * @throws ValidationException when an identifier is blank or not URL-safe
+     */
+    protected String signerPath(String documentId, String assignmentId, String signerId) {
+        return assignmentPath(documentId, assignmentId) + "/signers/" + requireId(signerId, "Signer ID");
     }
 
     /**
@@ -479,37 +522,6 @@ public abstract class BaseResource {
     }
 
     /**
-     * POST a binary (e.g. image) request body to an endpoint that responds with a JSON envelope rather than a
-     * binary artifact. The envelope is parsed so envelope-level errors ({@code status >= 400}) surface as
-     * {@link ApiException}; the success payload is discarded.
-     *
-     * @param path API path beginning with {@code /}
-     * @param queryParams query parameters; {@code null} values are omitted
-     * @param body binary request body
-     */
-    protected void httpPostBinaryEnvelope(String path, Map<String, String> queryParams, RequestBody body) {
-        Request request = new Request.Builder().url(buildUrl(path, queryParams)).post(body).build();
-        execute(request, MAPPER.getTypeFactory().constructType(Object.class));
-    }
-
-    /**
-     * Executes a multipart POST and unwraps a typed JSON response.
-     *
-     * @param <T> response model type
-     * @param path API path beginning with {@code /}
-     * @param multipartBody multipart request body
-     * @param dataType response model class
-     * @return unwrapped response data, or {@code null} for null/empty data
-     */
-    protected <T> T httpPostMultipart(String path, RequestBody multipartBody, Class<T> dataType) {
-        Request request = new Request.Builder()
-                .url(buildUrl(path, Collections.emptyMap()))
-                .post(multipartBody)
-                .build();
-        return execute(request, MAPPER.getTypeFactory().constructType(dataType));
-    }
-
-    /**
      * Executes a paginated GET with query parameters.
      *
      * @param <T> list item model type
@@ -538,11 +550,7 @@ public abstract class BaseResource {
             return base;
         }
         HttpUrl.Builder builder = base.newBuilder();
-        for (Map.Entry<String, String> entry : normalizedParams.entrySet()) {
-            if (entry.getValue() != null) {
-                builder.addQueryParameter(entry.getKey(), entry.getValue());
-            }
-        }
+        normalizedParams.forEach(builder::addQueryParameter);
         return builder.build();
     }
 
@@ -623,103 +631,73 @@ public abstract class BaseResource {
         };
     }
 
-    private <T> T execute(Request request, JavaType dataType) {
+    /** Reads one response; may throw {@link ApiException}, which {@link #send} decorates with response hints. */
+    @FunctionalInterface
+    private interface ResponseHandler<R> {
+        R handle(Response response) throws IOException;
+    }
+
+    private <R> R send(Request request, ResponseHandler<R> handler) {
         try (Response response = executeRequest(request)) {
-            ResponseBody responseBody = response.body();
-            String json = responseBody != null ? responseBody.string() : "";
             try {
-                return parseEnvelope(json, response.code(), dataType);
+                return handler.handle(response);
             } catch (ApiException e) {
                 throw attachResponseHints(e, response);
             }
-        } catch (ApiException e) {
-            throw e;
         } catch (IOException e) {
             throw new NetworkException("Network error: " + e.getMessage(), e);
         }
+    }
+
+    private <T> T execute(Request request, JavaType dataType) {
+        return send(request, response -> parseEnvelope(response.body().string(), response.code(), dataType));
     }
 
     private void executeVoid(Request request) {
-        try (Response response = executeRequest(request)) {
-            ResponseBody responseBody = response.body();
-            String json = responseBody != null ? responseBody.string() : "";
-            try {
-                // The API can return an error envelope (status >= 400) under an HTTP 2xx status, so the
-                // envelope must be inspected even on a "successful" HTTP response.
-                if (!json.isBlank()) {
-                    throwIfEnvelopeError(json, response.code());
-                }
-                if (!response.isSuccessful()) {
-                    throw new ApiException(response.code());
-                }
-            } catch (ApiException e) {
-                throw attachResponseHints(e, response);
-            }
-        } catch (ApiException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new NetworkException("Network error: " + e.getMessage(), e);
-        }
+        send(request, response -> {
+            throwIfFailure(response.body().string(), response.code());
+            return null;
+        });
     }
 
     private byte[] executeBinary(Request request) {
-        try (Response response = executeRequest(request)) {
-            ResponseBody responseBody = response.body();
-            MediaType contentType = responseBody != null ? responseBody.contentType() : null;
-            boolean jsonBody = contentType != null
-                    && "application".equalsIgnoreCase(contentType.type())
-                    && ("json".equalsIgnoreCase(contentType.subtype())
-                    || contentType.subtype().toLowerCase(Locale.ROOT).endsWith("+json"));
-
-            if (contentType != null && ("text/html".equalsIgnoreCase(contentType.type() + "/"
-                    + contentType.subtype()) || "application/xhtml+xml".equalsIgnoreCase(contentType.type()
-                    + "/" + contentType.subtype()))) {
-                throw attachResponseHints(new ApiException(response.code(),
+        return send(request, response -> {
+            MediaType type = response.body().contentType();
+            String mime = type == null ? "" : (type.type() + "/" + type.subtype()).toLowerCase(Locale.ROOT);
+            if ("text/html".equals(mime) || "application/xhtml+xml".equals(mime)) {
+                throw new ApiException(response.code(),
                         "Expected a binary artifact but received an HTML page; the download link may have expired",
-                        null), response);
+                        null);
             }
-
-            // A real binary artifact is never JSON. When the body is JSON (an error envelope returned under
-            // HTTP 200) or the HTTP status is an error, route through envelope inspection instead of returning
-            // the JSON as if it were the artifact.
-            if (!response.isSuccessful() || jsonBody) {
-                String json = responseBody != null ? responseBody.string() : "";
-                try {
-                    if (!json.isBlank()) {
-                        throwIfEnvelopeError(json, response.code());
-                    }
-                    if (!response.isSuccessful()) {
-                        throw new ApiException(response.code());
-                    }
-                } catch (ApiException e) {
-                    throw attachResponseHints(e, response);
-                }
-                throw new ApiException(response.code(), "Expected a binary response but received JSON", json);
+            // A real artifact is never JSON: a JSON body (an error envelope under HTTP 200) or an HTTP error
+            // status goes through envelope inspection instead of being returned as the artifact.
+            boolean json = "application/json".equals(mime) || mime.startsWith("application/") && mime.endsWith("+json");
+            if (json || !response.isSuccessful()) {
+                String body = response.body().string();
+                throwIfFailure(body, response.code());
+                throw new ApiException(response.code(), "Expected a binary response but received JSON", body);
             }
-            return responseBody != null ? responseBody.bytes() : new byte[0];
-        } catch (ApiException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new NetworkException("Network error: " + e.getMessage(), e);
-        }
+            return response.body().bytes();
+        });
     }
 
     private <T> PaginatedResult<T> executeList(Request request, JavaType listType) {
-        try (Response response = executeRequest(request)) {
-            ResponseBody responseBody = response.body();
-            String json = responseBody != null ? responseBody.string() : "";
-            List<T> data;
-            try {
-                data = parseEnvelope(json, response.code(), listType);
-            } catch (ApiException e) {
-                throw attachResponseHints(e, response);
-            }
-            PaginationMeta meta = parsePaginationMeta(response);
-            return new PaginatedResult<>(data != null ? data : Collections.emptyList(), meta);
-        } catch (ApiException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new NetworkException("Network error: " + e.getMessage(), e);
+        return send(request, response -> {
+            List<T> data = parseEnvelope(response.body().string(), response.code(), listType);
+            return new PaginatedResult<>(orEmpty(data), parsePaginationMeta(response));
+        });
+    }
+
+    /**
+     * Throws when a void/binary response failed. The API can return an error envelope ({@code status >= 400})
+     * under HTTP 2xx, so a non-blank body is inspected even when the HTTP status is a success.
+     */
+    private void throwIfFailure(String body, int httpStatus) {
+        if (!body.isBlank()) {
+            throwIfEnvelopeError(body, httpStatus);
+        }
+        if (httpStatus < 200 || httpStatus >= 300) {
+            throw new ApiException(httpStatus);
         }
     }
 
@@ -857,9 +835,17 @@ public abstract class BaseResource {
         return null;
     }
 
-    /** Preserves textual API codes and the RFC 6749 error code on every response path. */
+    /** Preserves textual API codes, field errors and the RFC 6749 error code on every response path. */
     private static ApiException responseFailure(ApiException failure, JsonNode root) {
         failure.withCode(textOrNull(root, "code"));
+        if (root != null && root.path("errors").isArray()) {
+            List<ApiException.FieldError> errors = new ArrayList<>();
+            for (JsonNode entry : root.get("errors")) {
+                errors.add(new ApiException.FieldError(
+                        textOrNull(entry, "field"), textOrNull(entry, "code"), textOrNull(entry, "message")));
+            }
+            failure.withErrors(errors);
+        }
         String error = root != null ? textOrNull(root, "error") : null;
         return error != null ? failure.withOAuthChallenge(error, null) : failure;
     }
@@ -884,10 +870,10 @@ public abstract class BaseResource {
         }
 
         PaginationMeta meta = new PaginationMeta();
-        if (currentPageStr != null) meta.setCurrentPage(parseInt(currentPageStr));
-        if (perPageStr != null) meta.setPerPage(parseInt(perPageStr));
-        if (totalStr != null) meta.setTotal(parseInt(totalStr));
-        if (lastPageStr != null) meta.setLastPage(parseInt(lastPageStr));
+        meta.setCurrentPage(parseInt(currentPageStr));
+        meta.setPerPage(parseInt(perPageStr));
+        meta.setTotal(parseInt(totalStr));
+        meta.setLastPage(parseInt(lastPageStr));
         return meta;
     }
 
@@ -984,7 +970,7 @@ public abstract class BaseResource {
         if (data == null || data.isNull() || (data.isArray() && data.isEmpty())) return null;
         try {
             return MAPPER.treeToValue(data, dataType);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (JsonProcessingException e) {
             throw new NetworkException("Unexpected response shape", e);
         }
     }

@@ -12,9 +12,10 @@ import com.assinafy.sdk.models.UploadAndRequestSignaturesSigner;
 import com.assinafy.sdk.resources.AssignmentResource;
 import com.assinafy.sdk.resources.BaseResource;
 import com.assinafy.sdk.resources.AccountResource;
-import com.assinafy.sdk.resources.AuthenticationResource;
 import com.assinafy.sdk.resources.ContractResource;
 import com.assinafy.sdk.resources.DocumentResource;
+import com.assinafy.sdk.resources.EmbedResource;
+import com.assinafy.sdk.resources.EnvelopeResource;
 import com.assinafy.sdk.resources.FieldResource;
 import com.assinafy.sdk.resources.OAuthResource;
 import com.assinafy.sdk.resources.SignerResource;
@@ -51,21 +52,22 @@ public final class AssinafyClient {
     private static final ConnectionSpec TLS_SPEC = new ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
             .tlsVersions(TlsVersion.TLS_1_3, TlsVersion.TLS_1_2).build();
 
-    /** Query parameter that authenticates signer-facing requests in place of workspace credentials. */
-    private static final String SIGNER_ACCESS_CODE = "signer-access-code";
+    private static final long MAX_RETRY_WAIT_MS = 30_000L;
+
+    /** Every client derives from this one, so all clients share a single connection pool and dispatcher. */
+    private static final OkHttpClient SHARED_HTTP_CLIENT = new OkHttpClient();
 
     private enum CredentialMode { BEARER_ONLY }
-
-    /** Multi-document signing envelopes. */
-    public final com.assinafy.sdk.resources.EnvelopeResource envelopes;
-    /** Embedded-signing origins and single-use sessions. */
-    public final com.assinafy.sdk.resources.EmbedResource embed;
 
     private final OkHttpClient httpClient;
     private final String baseUrl;
 
-    /** Document upload, lookup, download, template-generation, verification, and tag operations. */
+    /** Document upload, lookup, download, cancellation, template-generation, verification, and tag operations. */
     public final DocumentResource documents;
+    /** Multi-document signing envelopes. */
+    public final EnvelopeResource envelopes;
+    /** Embedded-signing origins and single-use sessions. */
+    public final EmbedResource embed;
     /** Account-owner signer CRUD operations. */
     public final SignerResource signers;
     /** Assignment creation, pricing, signing, expiration, resend, and notification operations. */
@@ -80,8 +82,6 @@ public final class AssinafyClient {
     public final FieldResource fields;
     /** Signer-access-code and public signer-facing operations. */
     public final SignerSelfResource signerSelf;
-    /** Login, password, social-login, and API-key operations. */
-    public final AuthenticationResource auth;
     /** OAuth 2.1 authorization-code flow: authorization URL, token exchange, refresh, revoke, and userinfo. */
     public final OAuthResource oauth;
     /** Account CRUD, theme, logo, and account-statistics operations. */
@@ -110,23 +110,21 @@ public final class AssinafyClient {
             throw new ValidationException("Maximum retries must be non-negative");
         }
 
-        // BaseResource owns the one definition of a valid base URL, so the client and the resources it builds
-        // can never disagree about it.
         this.baseUrl = BaseResource.normalizeBaseUrl(options.getBaseUrl() != null
                 ? options.getBaseUrl()
                 : AssinafyClientOptions.DEFAULT_BASE_URL);
         final HttpUrl apiOrigin = HttpUrl.get(baseUrl);
         final String apiPath = "/".equals(apiOrigin.encodedPath()) ? "" : apiOrigin.encodedPath();
-        // Cleartext stays available only to the loopback mock servers local tests use; anywhere else a
-        // redirect to plain HTTP must fail instead of downgrading.
-        final List<ConnectionSpec> connectionSpecs = isLoopbackHost(apiOrigin.host())
-                ? List.of(TLS_SPEC, ConnectionSpec.CLEARTEXT)
-                : List.of(TLS_SPEC);
+        // normalizeBaseUrl accepts plain HTTP only for a loopback host (local mock servers). For an HTTPS base
+        // URL a redirect to plain HTTP must fail instead of downgrading.
+        final List<ConnectionSpec> connectionSpecs = apiOrigin.isHttps()
+                ? List.of(TLS_SPEC)
+                : List.of(TLS_SPEC, ConnectionSpec.CLEARTEXT);
 
         final int maxRetries = options.getMaxRetries();
         final String apiKey = options.getApiKey();
         final String token = options.getToken();
-        this.httpClient = new OkHttpClient.Builder()
+        this.httpClient = SHARED_HTTP_CLIENT.newBuilder()
                 .connectionSpecs(connectionSpecs)
                 .connectTimeout(options.getTimeoutMs(), TimeUnit.MILLISECONDS)
                 .readTimeout(options.getTimeoutMs(), TimeUnit.MILLISECONDS)
@@ -135,11 +133,11 @@ public final class AssinafyClient {
                     Request.Builder requestBuilder = chain.request().newBuilder()
                             .header("Accept", "application/json")
                             .header("User-Agent", "assinafy-webforms-java-client-sdk");
-                    // A signer-facing request authenticates with its access code alone; workspace
-                    // credentials must never travel with it.
+                    // Signer-facing and OAuth client requests carry their own credential; workspace
+                    // credentials must never travel with them.
                     if (sameOrigin(chain.request().url(), apiOrigin)
                             && chain.request().tag(CredentialMode.class) == null
-                            && !usesBearerCredential(chain.request().url(), apiPath)) {
+                            && !carriesOwnCredential(chain.request().url(), apiPath)) {
                         if (apiKey != null && !apiKey.isBlank()) {
                             requestBuilder.header("X-Api-Key", apiKey);
                         } else if (token != null && !token.isBlank()) {
@@ -150,7 +148,7 @@ public final class AssinafyClient {
                 })
                 .addInterceptor(chain -> {
                     Request request = chain.request();
-                    if (usesBearerCredential(request.url(), apiPath)) {
+                    if (carriesOwnCredential(request.url(), apiPath)) {
                         // Request tags survive redirects, so an expired bearer link cannot acquire workspace authority.
                         request = request.newBuilder().tag(CredentialMode.class, CredentialMode.BEARER_ONLY).build();
                     }
@@ -175,9 +173,9 @@ public final class AssinafyClient {
                 .build();
 
         String accountId = options.getAccountId();
-        this.envelopes = new com.assinafy.sdk.resources.EnvelopeResource(httpClient, baseUrl, accountId);
-        this.embed = new com.assinafy.sdk.resources.EmbedResource(httpClient, baseUrl, accountId);
         this.documents = new DocumentResource(httpClient, baseUrl, accountId);
+        this.envelopes = new EnvelopeResource(httpClient, baseUrl, accountId);
+        this.embed = new EmbedResource(httpClient, baseUrl, accountId);
         this.signers = new SignerResource(httpClient, baseUrl, accountId);
         this.assignments = new AssignmentResource(httpClient, baseUrl, accountId);
         this.webhooks = new WebhookResource(httpClient, baseUrl, accountId);
@@ -185,7 +183,6 @@ public final class AssinafyClient {
         this.tags = new TagResource(httpClient, baseUrl, accountId);
         this.fields = new FieldResource(httpClient, baseUrl, accountId);
         this.signerSelf = new SignerSelfResource(httpClient, baseUrl);
-        this.auth = new AuthenticationResource(httpClient, baseUrl);
         this.oauth = new OAuthResource(httpClient, baseUrl);
         this.accounts = new AccountResource(httpClient, baseUrl, accountId);
         this.users = new UserResource(httpClient, baseUrl);
@@ -201,9 +198,7 @@ public final class AssinafyClient {
      * @return configured client
      */
     public static AssinafyClient create(String apiKey, String accountId) {
-        return new AssinafyClient(new AssinafyClientOptions()
-                .setApiKey(apiKey)
-                .setAccountId(accountId));
+        return create(apiKey, accountId, null);
     }
 
     /**
@@ -236,41 +231,19 @@ public final class AssinafyClient {
         if (config == null) {
             throw new ValidationException("Configuration map is required");
         }
-        AssinafyClientOptions opts = new AssinafyClientOptions();
-
-        String apiKey = config.get("api_key");
-        if (apiKey == null) {
-            apiKey = config.get("apiKey");
-        }
+        String apiKey = firstValue(config, "api_key", "apiKey");
+        String token = firstValue(config, "token", "access_token", "accessToken");
+        String url = firstValue(config, "base_url", "baseUrl");
+        AssinafyClientOptions opts = new AssinafyClientOptions()
+                .setAccountId(firstValue(config, "account_id", "accountId"));
         if (apiKey != null && !apiKey.isBlank()) {
             opts.setApiKey(apiKey);
+        } else if (token != null && !token.isBlank()) {
+            opts.setToken(token);
         }
-
-        if (opts.getApiKey() == null || opts.getApiKey().isBlank()) {
-            String token = config.get("token");
-            if (token == null) {
-                token = config.get("access_token");
-            }
-            if (token == null) {
-                token = config.get("accessToken");
-            }
-            if (token != null && !token.isBlank()) {
-                opts.setToken(token);
-            }
+        if (url != null) {
+            opts.setBaseUrl(url);
         }
-
-        String accountId = config.get("account_id");
-        if (accountId == null) {
-            accountId = config.get("accountId");
-        }
-        if (accountId != null) opts.setAccountId(accountId);
-
-        String url = config.get("base_url");
-        if (url == null) {
-            url = config.get("baseUrl");
-        }
-        if (url != null) opts.setBaseUrl(url);
-
         return new AssinafyClient(opts);
     }
 
@@ -349,6 +322,16 @@ public final class AssinafyClient {
         }
     }
 
+    private static String firstValue(Map<String, String> config, String... keys) {
+        for (String key : keys) {
+            String value = config.get(key);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
     private void cleanupFailedWorkflow(String documentId, RuntimeException failure) {
         if (documentId == null) {
             return;
@@ -368,17 +351,26 @@ public final class AssinafyClient {
         return "GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method);
     }
 
+    /**
+     * Signer access-code, embed-session and signer-download requests carry their own bearer credential; the
+     * OAuth token and revoke requests authenticate the application in their form body; and the host-root
+     * {@code /.well-known/} metadata is public.
+     */
+    private static boolean carriesOwnCredential(HttpUrl url, String apiPath) {
+        String path = url.encodedPath();
+        return url.queryParameter(BaseResource.SIGNER_ACCESS_CODE) != null
+                || path.startsWith(apiPath + "/embed/sessions/")
+                || path.startsWith(apiPath + "/signers/downloads/")
+                || path.equals(apiPath + "/oauth/token")
+                || path.equals(apiPath + "/oauth/revoke")
+                || path.startsWith("/.well-known/");
+    }
+
     private static boolean sameOrigin(HttpUrl requestUrl, HttpUrl apiUrl) {
         return requestUrl.scheme().equalsIgnoreCase(apiUrl.scheme())
                 && requestUrl.host().equalsIgnoreCase(apiUrl.host())
                 && requestUrl.port() == apiUrl.port();
     }
-
-    private static boolean isLoopbackHost(String host) {
-        return "localhost".equalsIgnoreCase(host) || "::1".equals(host) || host.startsWith("127.");
-    }
-
-    private static final long MAX_RETRY_WAIT_MS = 30_000L;
 
     /**
      * Computes how long to wait before the next retry. Honors the server's {@code Retry-After} (delta-seconds)
@@ -390,10 +382,9 @@ public final class AssinafyClient {
         if (headerSeconds == null) {
             headerSeconds = parseLong(response.header("X-Rate-Limit-Reset"));
         }
-        long waitMs = headerSeconds != null
+        return headerSeconds != null
                 ? Math.min(MAX_RETRY_WAIT_MS / 1000L, Math.max(0L, headerSeconds)) * 1000L
                 : Math.min(MAX_RETRY_WAIT_MS, 1000L * (attempt + 1));
-        return Math.max(0L, Math.min(MAX_RETRY_WAIT_MS, waitMs));
     }
 
     private static Long parseLong(String value) {
@@ -423,10 +414,5 @@ public final class AssinafyClient {
      */
     public String getBaseUrl() {
         return baseUrl;
-    }
-    private static boolean usesBearerCredential(HttpUrl url, String apiPath) {
-        return url.queryParameter(SIGNER_ACCESS_CODE) != null
-                || url.encodedPath().startsWith(apiPath + "/embed/sessions/")
-                || url.encodedPath().startsWith(apiPath + "/signers/downloads/");
     }
 }

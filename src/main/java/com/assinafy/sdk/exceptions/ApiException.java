@@ -1,5 +1,8 @@
 package com.assinafy.sdk.exceptions;
 
+import java.io.Serializable;
+import java.util.List;
+
 /**
  * Thrown when the Assinafy API returns an error, either via a non-2xx HTTP status or via an error envelope
  * ({@code {"status": >=400, "message": "...", "data": null}}) returned with any HTTP status.
@@ -20,6 +23,8 @@ package com.assinafy.sdk.exceptions;
  * <p>OAuth failures additionally populate {@link #getOAuthError()}, and an {@code insufficient_scope}
  * rejection also populates {@link #getRequiredScope()}, so an application can branch on the machine-readable
  * code instead of re-parsing the response body or the {@code WWW-Authenticate} header.</p>
+ *
+ * <p>A refusal about specific request fields lists them in {@link #getErrors()}.</p>
  */
 public class ApiException extends AssinafyException {
 
@@ -43,6 +48,36 @@ public class ApiException extends AssinafyException {
     private String requiredScope;
     /** Machine-readable API rejection code, or null. */
     private String code;
+    /** Field-level refusals from the envelope's {@code errors} list. */
+    private FieldError[] errors = new FieldError[0];
+
+    /**
+     * One field-level refusal from the response envelope's {@code errors} list.
+     *
+     * @param field the field as sent ({@code address.line1} for a nested one), or {@code null} when the request
+     *        as a whole is refused
+     * @param code {@code Required}, {@code UnknownField}, {@code Invalid}, or an endpoint-specific code
+     * @param message explanation in the platform's language
+     */
+    public record FieldError(String field, String code, String message) implements Serializable {}
+
+    /**
+     * Returns the field-level refusals the API listed; empty when the refusal names no field.
+     *
+     * @return immutable list of field errors, never {@code null}
+     */
+    public List<FieldError> getErrors() { return List.of(errors); }
+
+    /**
+     * Attaches the field-level refusals from the response envelope.
+     *
+     * @param errors field errors, or {@code null} for none
+     * @return this exception
+     */
+    public ApiException withErrors(List<FieldError> errors) {
+        this.errors = errors != null ? List.copyOf(errors).toArray(FieldError[]::new) : new FieldError[0];
+        return this;
+    }
 
     /**
      * Returns the API's machine-readable rejection code, such as SignerDataUnconfirmed or PlanRestricted.

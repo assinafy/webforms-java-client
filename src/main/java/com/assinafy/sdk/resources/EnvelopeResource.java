@@ -14,6 +14,7 @@ import com.assinafy.sdk.models.ScheduledSend;
 import com.assinafy.sdk.models.ResendCostEstimate;
 import com.assinafy.sdk.models.UpdateEnvelopePayload;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import okhttp3.OkHttpClient;
 
 import java.util.List;
@@ -96,9 +97,9 @@ public final class EnvelopeResource extends BaseResource {
     public ScheduledSend schedule(CreateEnvelopePayload payload, String sendAt, String accountId) {
         validate(payload);
         requireValue(sendAt, "Send time");
-        com.fasterxml.jackson.databind.node.ObjectNode body = MAPPER.valueToTree(payload);
+        ObjectNode body = MAPPER.valueToTree(payload);
         body.put("send_at", sendAt);
-        return httpPost("/accounts/" + accountId(accountId) + "/scheduled-sends", body, ScheduledSend.class);
+        return httpPost(accountPath(accountId) + "/scheduled-sends", body, ScheduledSend.class);
     }
 
     /**
@@ -178,6 +179,9 @@ public final class EnvelopeResource extends BaseResource {
      */
     public DocumentEnvelope update(String envelopeId, UpdateEnvelopePayload payload, String accountId) {
         if (payload == null || payload.isEmpty()) throw new ValidationException("Envelope update is required");
+        if (payload.getProperties().containsKey("name")) {
+            requireEnvelopeName((String) payload.getProperties().get("name"));
+        }
         return httpPatch(path(envelopeId, accountId), payload, DocumentEnvelope.class);
     }
 
@@ -327,17 +331,14 @@ public final class EnvelopeResource extends BaseResource {
         return removeDocument(envelopeId, documentId, null);
     }
 
-    private String path(String accountId) { return "/accounts/" + accountId(accountId) + "/envelopes"; }
+    private String path(String accountId) { return accountPath(accountId) + "/envelopes"; }
     private String path(String envelopeId, String accountId) {
         return path(accountId) + "/" + requireId(envelopeId, "Envelope ID");
     }
 
     private void validate(CreateEnvelopePayload payload) {
         if (payload == null) throw new ValidationException("Envelope payload is required");
-        requireValue(payload.getName(), "Envelope name");
-        if (payload.getName().length() > 255 || payload.getName().contains("<")) {
-            throw new ValidationException("Envelope name must be at most 255 characters and cannot contain '<'");
-        }
+        requireEnvelopeName(payload.getName());
         if (payload.getSigners() == null || payload.getSigners().isEmpty() || payload.getSigners().size() > 20
                 || payload.getDocuments() == null || payload.getDocuments().isEmpty()
                 || payload.getDocuments().size() > 20) {
@@ -347,8 +348,24 @@ public final class EnvelopeResource extends BaseResource {
             if (signer == null) throw new ValidationException("Envelope signer is required");
             requireId(signer.getId(), "Signer ID");
             if (signer.getStep() != null) throw new ValidationException("Envelope signers do not have steps");
+            if (signer.getSignAs() != null) {
+                throw new ValidationException("sign_as applies to assignments, not envelope signers");
+            }
         }
-        for (EnvelopeDocumentPayload document : payload.getDocuments()) validateDocument(document);
+        for (EnvelopeDocumentPayload document : payload.getDocuments()) {
+            validateDocument(document);
+            if (document.getMaxTotalCredits() != null) {
+                throw new ValidationException("Set max_total_credits on the envelope; per-document ceilings apply "
+                        + "only when adding a document");
+            }
+        }
+    }
+
+    private static void requireEnvelopeName(String name) {
+        requireValue(name, "Envelope name");
+        if (name.length() > 255 || name.contains("<")) {
+            throw new ValidationException("Envelope name must be at most 255 characters and cannot contain '<'");
+        }
     }
 
     private void validateDocument(EnvelopeDocumentPayload payload) {

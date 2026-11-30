@@ -39,8 +39,7 @@ public final class FieldResource extends BaseResource {
      */
     public FieldDefinition create(CreateFieldPayload payload, String accountId) {
         validateCreatePayload(payload);
-        String id = accountId(accountId);
-        return httpPost("/accounts/" + id + "/fields", payload, FieldDefinition.class);
+        return httpPost(accountPath(accountId) + "/fields", payload, FieldDefinition.class);
     }
 
     /**
@@ -64,9 +63,8 @@ public final class FieldResource extends BaseResource {
      * @return matching fields wrapped in a page result
      */
     public PaginatedResult<FieldDefinition> list(Map<String, String> params, String accountId) {
-        String id = accountId(accountId);
-        return httpGetList("/accounts/" + id + "/fields",
-                params != null ? params : Map.of(), FieldDefinition.class);
+        return httpGetList(accountPath(accountId) + "/fields",
+                params, FieldDefinition.class);
     }
 
     /**
@@ -98,9 +96,8 @@ public final class FieldResource extends BaseResource {
      * @return field definition
      */
     public FieldDefinition get(String fieldId, String accountId) {
-        String id = accountId(accountId);
         String fid = requireId(fieldId, "Field ID");
-        return httpGet("/accounts/" + id + "/fields/" + fid, FieldDefinition.class);
+        return httpGet(accountPath(accountId) + "/fields/" + fid, FieldDefinition.class);
     }
 
     /**
@@ -123,9 +120,8 @@ public final class FieldResource extends BaseResource {
      * @return updated field definition
      */
     public FieldDefinition update(String fieldId, UpdateFieldPayload payload, String accountId) {
-        String id = accountId(accountId);
         String fid = requireId(fieldId, "Field ID");
-        return httpPut("/accounts/" + id + "/fields/" + fid, buildUpdateBody(payload), FieldDefinition.class);
+        return httpPut(accountPath(accountId) + "/fields/" + fid, buildUpdateBody(payload), FieldDefinition.class);
     }
 
     /**
@@ -147,9 +143,8 @@ public final class FieldResource extends BaseResource {
      * @param accountId account override, or {@code null} for the client default
      */
     public void delete(String fieldId, String accountId) {
-        String id = accountId(accountId);
         String fid = requireId(fieldId, "Field ID");
-        httpDelete("/accounts/" + id + "/fields/" + fid);
+        httpDelete(accountPath(accountId) + "/fields/" + fid);
     }
 
     /**
@@ -303,11 +298,10 @@ public final class FieldResource extends BaseResource {
 
     private FieldValidationResult validateOne(String fieldId, Object value, Map<String, String> query,
             String accountId) {
-        String id = accountId(accountId);
         String fid = requireId(fieldId, "Field ID");
         Map<String, Object> body = new HashMap<>();
         body.put("value", value);
-        return httpPost("/accounts/" + id + "/fields/" + fid + "/validate",
+        return httpPost(accountPath(accountId) + "/fields/" + fid + "/validate",
                 body, FieldValidationResult.class, query);
     }
 
@@ -320,8 +314,7 @@ public final class FieldResource extends BaseResource {
                 || value.getFieldId().isBlank())) {
             throw new ValidationException("Every field validation value must have a field ID");
         }
-        String id = accountId(accountId);
-        return orEmpty(httpPost("/accounts/" + id + "/fields/validate-multiple", values,
+        return orEmpty(httpPost(accountPath(accountId) + "/fields/validate-multiple", values,
                 new TypeReference<List<FieldValidationResult>>() {}, query));
     }
 

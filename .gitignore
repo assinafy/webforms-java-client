@@ -23,7 +23,7 @@ target/
 AGENTS.md
 CLAUDE.md
 
-# Local Maven repo cache (used by GitLab CI's MAVEN_OPTS)
+# Local Maven repo cache (used by CI's MAVEN_OPTS)
 .m2/
 
 # Local scratch artifacts (never commit; may contain sandbox credentials)

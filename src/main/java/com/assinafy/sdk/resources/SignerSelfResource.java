@@ -16,6 +16,7 @@ import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.RequestBody;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -178,7 +179,7 @@ public final class SignerSelfResource extends BaseResource {
         MediaType mediaType = detectImageMediaType(imageBytes);
         RequestBody body = RequestBody.create(imageBytes, mediaType);
         Map<String, String> params = signatureQuery(signerAccessCode, signatureType, reuse);
-        httpPostBinaryEnvelope("/signature", params, body);
+        httpPost("/signature", body, Object.class, params);
     }
 
     /**
@@ -369,7 +370,10 @@ public final class SignerSelfResource extends BaseResource {
      * @param documentId required document identifier
      * @param artifactName artifact name, or {@code null} for {@code original}
      * @return artifact bytes
+     * @deprecated the route authenticates only with a signer access code; use
+     *             {@link #downloadDocument(String, String, String, String)} or {@link #downloadCertifiedCopy}
      */
+    @Deprecated
     public byte[] downloadDocument(String signerId, String documentId, String artifactName) {
         return httpGetBinary(artifactPath(signerId, documentId, artifactName));
     }
@@ -399,20 +403,17 @@ public final class SignerSelfResource extends BaseResource {
         return type;
     }
 
-    private MediaType detectImageMediaType(byte[] bytes) {
-        if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
-            return JPEG;
-        }
-        byte[] png = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
-        if (bytes.length >= png.length) {
-            for (int i = 0; i < png.length; i++) {
-                if (bytes[i] != png[i]) {
-                    throw new ValidationException("Signature image must be PNG or JPEG");
-                }
-            }
-            return PNG;
-        }
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    private static final byte[] JPEG_SIGNATURE = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+
+    private static MediaType detectImageMediaType(byte[] bytes) {
+        if (startsWith(bytes, JPEG_SIGNATURE)) return JPEG;
+        if (startsWith(bytes, PNG_SIGNATURE)) return PNG;
         throw new ValidationException("Signature image must be PNG or JPEG");
+    }
+
+    private static boolean startsWith(byte[] bytes, byte[] prefix) {
+        return bytes.length >= prefix.length && Arrays.equals(bytes, 0, prefix.length, prefix, 0, prefix.length);
     }
 
     private void requireDocumentIds(List<String> documentIds) {
