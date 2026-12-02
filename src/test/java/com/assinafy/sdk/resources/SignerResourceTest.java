@@ -173,8 +173,8 @@ class SignerResourceTest {
         Signer result = resource.findByEmail("john@example.com");
 
         assertThat(result.getId()).isEqualTo("2");
-        assertThat(server.takeRequest().getPath()).contains("page=1", "per-page=100");
-        assertThat(server.takeRequest().getPath()).contains("page=2", "per-page=100");
+        assertThat(server.takeRequest().getPath()).contains("page=1", "per-page=50");
+        assertThat(server.takeRequest().getPath()).contains("page=2", "per-page=50");
     }
 
     @Test

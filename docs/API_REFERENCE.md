@@ -819,7 +819,7 @@ These public methods compose official operations, provide typed aliases, or expo
 | `documents.download(id)` | Alias for the `certificated` artifact |
 | `assignments.clearExpiration(...)` | Sends the additional `expires_at: null` request form |
 | `assignments.signEntries(...)` | Type-safe collect submission using `AssignmentSignEntry`; delegates to `sign(...)` |
-| `signers.findByEmail(email[, accountId])` | Searches every reported page (100 candidates per page) and returns an exact case-insensitive email match or null |
+| `signers.findByEmail(email[, accountId])` | Searches every reported page (50 candidates per page) and returns an exact case-insensitive email match or null |
 | `signers.findOrCreate(payload[, accountId])` | Reuses an exact email match when email is supplied; otherwise creates; re-queries after duplicate-email 400/409 races |
 | Field validation overloads with `signerAccessCode` | Send the required `signer-access-code` query parameter, without workspace credentials, on single or multiple validation requests |
 | `signerSelf.uploadSignature(...)` with JPEG bytes | Detects JPEG input and sends `image/jpeg`; the official operation documents PNG |

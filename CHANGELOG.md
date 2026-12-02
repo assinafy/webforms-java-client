@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [2.12.1] - 2026-12-02
+
+### Fixed
+- `signers.findByEmail` requests the signers endpoint's documented maximum of 50 records per page while
+  preserving its full pagination scan.
+
 ## [2.12.0] - 2026-11-30
 
 ### Added

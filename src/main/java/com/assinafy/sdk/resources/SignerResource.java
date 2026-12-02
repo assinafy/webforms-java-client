@@ -234,7 +234,7 @@ public final class SignerResource extends BaseResource {
         int page = 1;
         while (true) {
             PaginatedResult<Signer> result = list(
-                    queryParams("search", email, "per_page", "100", "page", page), id);
+                    queryParams("search", email, "per_page", "50", "page", page), id);
             Signer match = result.getData().stream()
                     .filter(s -> s.getEmail() != null && s.getEmail().equalsIgnoreCase(email))
                     .findFirst()

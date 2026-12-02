@@ -669,7 +669,7 @@ class AssinafyClientTest {
             assertThat(upload.getPath()).isEqualTo("/v1/accounts/custom-account/documents");
             RecordedRequest lookup = server.takeRequest();
             assertThat(lookup.getPath()).startsWith("/v1/accounts/custom-account/signers?")
-                    .contains("search=jane%40example.com", "per-page=100");
+                    .contains("search=jane%40example.com", "per-page=50");
             RecordedRequest createSigner = server.takeRequest();
             assertThat(createSigner.getPath()).isEqualTo("/v1/accounts/custom-account/signers");
             assertThat(createSigner.getBody().readUtf8())
