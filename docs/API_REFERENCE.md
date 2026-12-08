@@ -211,7 +211,8 @@ Use `setSigners(List<SignerRef>)` when setting verification, notification, capac
   ],
   "message": "Please sign",
   "expires_at": "2026-12-31T23:59:59Z",
-  "copy_receivers": ["signer-id"],
+  "copy_receiver_ids": ["signer-id"],
+  "reminder": "daily | weekly",
   "max_total_credits": 1.25
 }
 ```
@@ -230,8 +231,14 @@ CreateAssignmentPayload collect = new CreateAssignmentPayload()
 
 The estimate endpoint accepts `method`, `signers`, and `entries` pricing inputs. A virtual estimate requires
 non-empty `signers`; a collect estimate requires non-empty `signers` and `entries`. Each estimate signer is sent
-as `{ "verification_method", "notification_methods", "sign_as"? }`; signer `id`, `step`, `message`, `expires_at`, and
-`copy_receivers` belong to creation and are not sent.
+as `{ "verification_method", "notification_methods", "sign_as"? }`. The SDK omits creation-only signer `id` and
+`step`, and payload `message`, `expires_at`, `copy_receiver_ids`, and `reminder`.
+
+`reminder` schedules automatic email reminders for each signer who has not signed. It accepts `daily` or
+`weekly`, sends at most five per signer on business days, and is omitted for no automatic reminders. A signer
+can stop them with `signerSelf.stopReminders`; manual reminders and deadline notices remain enabled. Envelopes
+use the same values and send one reminder covering the signer's remaining documents. Envelope estimates validate
+the reminder value but do not price it.
 
 Verification and notification are coupled. If neither is supplied both default to `Email`; supplying only one
 lets the API infer the other. `Email` verification pairs with `Email`, `Whatsapp` with `Whatsapp`, and
@@ -675,7 +682,7 @@ documented error codes; the platform may additionally return global transport st
 | **GET** `/accounts/{accountId}/documents/search` | `documents.search(params[, accountId])` | Document-search query | `PaginatedResult<DocumentListItem>` | 200, 401, 500 |
 | **GET** `/documents/statuses` | `documents.statuses()` | — | `List<DocumentStatus>` | 200, 401, 500 |
 | **GET** `/documents/{documentId}` | `documents.details(documentId)` / `get(documentId)` | — | `DocumentDetails` | 200, 401, 404, 500 |
-| **DELETE** `/documents/{documentId}` | `documents.delete(documentId)` | — | `void` | 200, 401, 404, 500 |
+| **DELETE** `/documents/{documentId}` | `documents.delete(documentId[, unassignedOnly])` | Optional `unassigned_only=true\|false` | `void` | 200, 400, 401, 403, 404, 409, 500 |
 | **PUT** `/documents/{documentId}/cancel` | `documents.cancel(documentId)` | — | `DocumentDetails` (status `rejected_by_user`) | 200, 400, 401, 403, 404, 409 (`EnvelopeOpen`, `DocumentClosed`), 500 |
 | **PATCH** `/documents/{documentId}` | `documents.rename(documentId, name)` | Document rename | `DocumentDetails` | 200, 400, 401, 404, 500 |
 | **GET** `/documents/{documentId}/download/{artifactName}` | `documents.download(documentId[, artifactName])` | Artifact path value | Raw `byte[]` | 200, 401, 404, 500 |
@@ -734,7 +741,7 @@ answers 200 while the connection stays active.
 `signers.create` always sends the documented POST. Use `signers.findOrCreate` only when exact-email reuse is the
 intended application policy; it does not update an existing signer.
 
-### Signing — 19 operations
+### Signing — 20 operations
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
@@ -752,10 +759,11 @@ intended application policy; it does not update an existing signer.
 | **POST** `/verify` | `signerSelf.verifyEmail(code, signerAccessCode)` / `verifyWhatsapp(...)` | Signer verification | `VerifyEmailResponse` or null for `data: []` | 200, 400, 401, 429, 500 |
 | **PUT** `/documents/{documentId}/signers/confirm-data` | `signerSelf.confirmSignerData(documentId, signerAccessCode, payload)` | `ConfirmSignerDataPayload` | `Signer` or null for `data: []` | 200, 401, 500 |
 | **PUT** `/signers/accept-terms` | `signerSelf.acceptTerms(signerAccessCode)` | Signer access code | `AcceptTermsResponse` or null | 200, 401, 500 |
+| **PUT** `/signers/stop-reminders` | `signerSelf.stopReminders(signerAccessCode)` | Signer access code; no body | void | 200, 400, 401, 410, 500 |
 | **POST** `/signature` | `signerSelf.uploadSignature(signerAccessCode, bytes, type[, reuse])` | Raw PNG or JPEG + query | `void` | 200, 401, 500 |
 | **GET** `/signature/{signatureType}` | `signerSelf.downloadSignature(signerAccessCode, type)` | Signer access code | Raw `byte[]` | 200, 401, 404, 500 |
-| **GET** `/signers/{signerId}/documents` | `signerSelf.listDocuments(signerId, signerAccessCode[, params])`; workspace form `signerSelf.listDocumentsAsWorkspace(signerId, params)` | Signer access code or workspace credentials, pagination | `PaginatedResult<DocumentDetails>` | 200, 401, 500 |
-| **GET** `/signers/{signerId}/documents/search` | `signerSelf.searchDocuments(signerId, signerAccessCode, search)`; workspace form `signerSelf.searchDocumentsAsWorkspace(signerId, search)` | Signer access code or workspace credentials, search | `PaginatedResult<DocumentDetails>` | 200, 401, 500 |
+| **GET** `/signers/{signerId}/documents` | `signerSelf.listDocuments(signerId, signerAccessCode[, params])`; workspace form `signerSelf.listDocumentsAsWorkspace(signerId, params)` | Signer access code or workspace credentials; `envelope_id`, `page`, `per-page` | `PaginatedResult<DocumentDetails>` | 200, 401, 500 |
+| **GET** `/signers/{signerId}/documents/search` | `signerSelf.searchDocuments(signerId, signerAccessCode, search[, envelopeId])`; workspace form `signerSelf.searchDocumentsAsWorkspace(signerId, search[, envelopeId])` | Signer access code or workspace credentials; `search`, `envelope_id` | `PaginatedResult<DocumentDetails>` | 200, 401, 500 |
 | **GET** `/signers/{signerId}/documents/{documentId}/download/{artifactName}` | `signerSelf.downloadDocument(signerId, documentId, "original", signerAccessCode)` | `signer-access-code` query; `original` only | Raw `byte[]` | 200, 404, 500 |
 
 ### Tags — 4 operations
@@ -1021,7 +1029,7 @@ message. For ordinary nullable payload fields, null means omitted.
 
 | Model | Complete wire fields |
 |---|---|
-| `CreateEnvelopePayload` | `name: string` (1–255, no `<`), `message?: string`, `max_total_credits?: number`, `signers: SignerRef[]` (1–20, distinct, no `step`), `documents: EnvelopeDocumentPayload[]` (1–20) |
+| `CreateEnvelopePayload` | `name: string` (1–255, no `<`), `message?: string`, `max_total_credits?: number`, `reminder?: daily\|weekly`, `signers: SignerRef[]` (1–20, distinct, no `step`), `documents: EnvelopeDocumentPayload[]` (1–20) |
 | `EnvelopeDocumentPayload` | `id: string`, `method?: virtual\|collect`, `entries?: CollectAssignmentEntry[]` (required for collect), `signer_ids: string[]` (non-empty, distinct), `expires_at?: string` (ISO 8601 or Unix seconds as text), `copy_receiver_ids?: string[]`, `max_total_credits?: number` (add-document only) |
 | `UpdateEnvelopePayload` | `name?: string`, `message?: string\|null`, `document_ids?: string[]` (every current document exactly once) |
 | `DocumentEnvelope` | `resource?: string`, `id: string`, `name: string`, `message?: string`, `documents: EnvelopeDocument[]`, `counts: map<string,integer>\|null`, `signing_urls: SigningUrl[]`, `created_at: ISO8601` |

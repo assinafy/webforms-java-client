@@ -73,7 +73,9 @@ class SignerSelfResourceTest {
                     () -> resource.uploadSignature(code, PNG, "signature", true),
                     () -> resource.getCurrentDocument("signer-1", code, "envelope"),
                     () -> resource.listDocuments("signer-1", code, Map.of("envelope_id", "env-1")),
+                    () -> resource.searchDocuments("signer-1", code, "x", "env-1"),
                     () -> resource.acceptTerms(code),
+                    () -> resource.stopReminders(code),
                     () -> resource.verifyEmail("123456", code),
                     () -> resource.confirmSignerData("doc-1", code, new ConfirmSignerDataPayload()),
                     () -> resource.uploadSignature(code, PNG, "signature"),
@@ -137,12 +139,25 @@ class SignerSelfResourceTest {
     void workspaceSignerDocumentMethodsSendNoAccessCode() throws Exception {
         server.enqueue(okJson(List.of()));
         server.enqueue(okJson(List.of()));
+        server.enqueue(okJson(List.of()));
 
         resource.listDocumentsAsWorkspace("signer-1", Map.of("page", "2"));
         resource.searchDocumentsAsWorkspace("signer-1", "contract");
+        resource.searchDocumentsAsWorkspace("signer-1", "contract", "env-1");
 
         assertThat(server.takeRequest().getPath()).isEqualTo("/signers/signer-1/documents?page=2");
         assertThat(server.takeRequest().getPath()).isEqualTo("/signers/signer-1/documents/search?search=contract");
+        assertThat(server.takeRequest().getPath())
+                .contains("/signers/signer-1/documents/search?", "search=contract", "envelope_id=env-1")
+                .doesNotContain("signer-access-code");
+    }
+
+    @Test
+    void workspaceSignerDocumentListRejectsSignerCredentialsInParams() {
+        Map<String, String> params = Map.of(BaseResource.SIGNER_ACCESS_CODE, "code");
+
+        assertThatThrownBy(() -> resource.listDocumentsAsWorkspace("signer-1", params))
+                .isInstanceOf(ValidationException.class).hasMessageContaining("must not contain");
     }
 
     @Test
@@ -185,6 +200,18 @@ class SignerSelfResourceTest {
         assertThat(req.getPath()).isEqualTo("/signers/accept-terms?signer-access-code=code-123");
         // The access code is the query parameter; it must NOT be in the body (the endpoint has no body).
         assertThat(req.getBody().readUtf8()).doesNotContain("signer-access-code");
+    }
+
+    @Test
+    void stopReminders_putsAccessCodeInQueryAndSendsNoBody() throws Exception {
+        server.enqueue(okJson(List.of()));
+
+        resource.stopReminders("code-123");
+
+        RecordedRequest req = server.takeRequest();
+        assertThat(req.getMethod()).isEqualTo("PUT");
+        assertThat(req.getPath()).isEqualTo("/signers/stop-reminders?signer-access-code=code-123");
+        assertThat(req.getBodySize()).isZero();
     }
 
     @Test
@@ -285,6 +312,17 @@ class SignerSelfResourceTest {
         assertThat(req.getPath()).contains("/signers/signer-1/documents/search?");
         assertThat(req.getPath()).contains("search=contract");
         assertThat(req.getPath()).contains("signer-access-code=code-1");
+    }
+
+    @Test
+    void searchDocuments_supportsEnvelopeFilter() throws Exception {
+        server.enqueue(okJson(List.of()));
+
+        resource.searchDocuments("signer-1", "code-1", "contract", "env-1");
+
+        RecordedRequest req = server.takeRequest();
+        assertThat(req.getPath()).contains("/signers/signer-1/documents/search?", "search=contract",
+                "envelope_id=env-1", "signer-access-code=code-1");
     }
 
     @Test

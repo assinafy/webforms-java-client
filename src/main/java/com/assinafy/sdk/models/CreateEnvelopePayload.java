@@ -21,6 +21,9 @@ public final class CreateEnvelopePayload {
     @JsonProperty("max_total_credits")
     private BigDecimal maxTotalCredits;
 
+    @JsonProperty("reminder")
+    private String reminder;
+
     @JsonProperty("signers")
     private List<SignerRef> signers;
 
@@ -68,6 +71,19 @@ public final class CreateEnvelopePayload {
      * @return this model
      */
     public CreateEnvelopePayload setMaxTotalCredits(BigDecimal value) { maxTotalCredits = value; return this; }
+
+    /**
+     * Returns the automatic email reminder cadence.
+     * @return {@code daily}, {@code weekly}, or null for no automatic reminders
+     */
+    public String getReminder() { return reminder; }
+
+    /**
+     * Sets the automatic email reminder cadence for the envelope.
+     * @param value {@code daily}, {@code weekly}, or null for no automatic reminders
+     * @return this model
+     */
+    public CreateEnvelopePayload setReminder(String value) { reminder = value; return this; }
 
     /**
      * Returns 1–20 distinct existing signers, without steps.

@@ -82,14 +82,14 @@ class ExtendedOperationsTest {
                   "signers":[{"id":"signer","completed":false,"signed_at":null}]}],
                  "counts":{"pending_signature":1},"signing_urls":[{"signer_id":"signer","url":null,"embedded":true}]}
                 """);
-        var payload = envelope().setMaxTotalCredits(new BigDecimal("1.25"));
+        var payload = envelope().setMaxTotalCredits(new BigDecimal("1.25")).setReminder("weekly");
         payload.getSigners().getFirst().setEmbedded(true);
         var result = client.envelopes.create(payload, "creation-1", "other");
         RecordedRequest sent = request("POST", "/accounts/other/envelopes");
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("creation-1");
         assertThat(sent.getHeader("X-Api-Key")).isEqualTo("test-key");
         assertThat(body(sent)).isEqualTo(JSON.readTree("""
-                {"name":"Agreement","max_total_credits":1.25,
+                {"name":"Agreement","max_total_credits":1.25,"reminder":"weekly",
                  "signers":[{"id":"signer","verification_method":"Email","notification_methods":["Email"],
                              "embedded":true}],"documents":[{"id":"doc","signer_ids":["signer"]}]}
                 """));
@@ -105,8 +105,11 @@ class ExtendedOperationsTest {
         assertThat(client.envelopes.list(Map.of("page", "2"), "other").getMeta().getTotal()).isEqualTo(2);
         request("GET", "/accounts/other/envelopes?page=2");
         ok("{\"total_credits\":1.25}");
-        assertThat(client.envelopes.estimateCost(envelope()).getTotalCredits()).isEqualTo(1.25);
-        assertThat(body(request("POST", "/accounts/acc/envelopes/estimate-cost")).path("documents")).hasSize(1);
+        assertThat(client.envelopes.estimateCost(envelope().setReminder("daily")).getTotalCredits())
+                .isEqualTo(1.25);
+        JsonNode estimate = body(request("POST", "/accounts/acc/envelopes/estimate-cost"));
+        assertThat(estimate.path("documents")).hasSize(1);
+        assertThat(estimate.path("reminder").asText()).isEqualTo("daily");
         ok("{\"id\":\"env\"}");
         assertThat(client.envelopes.get("env").id()).isEqualTo("env");
         request("GET", "/accounts/acc/envelopes/env");

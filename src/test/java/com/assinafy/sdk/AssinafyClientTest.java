@@ -680,7 +680,7 @@ class AssinafyClientTest {
             assertThat(assignment.getBody().readUtf8())
                     .contains("\"method\":\"virtual\"", "\"id\":\"signer-1\"",
                             "\"message\":\"Please sign\"", "\"expires_at\":\"2026-09-01T12:00:00Z\"",
-                            "\"copy_receivers\":[\"copy-signer-1\"]");
+                            "\"copy_receiver_ids\":[\"copy-signer-1\"]");
         } finally {
             server.shutdown();
         }

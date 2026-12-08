@@ -498,6 +498,7 @@ System.out.printf("Signed: %d/%d (%.1f%%)%n",
     progress.getSigned(), progress.getTotal(), progress.getPercentage());
 // Delete only after documents.statuses() marks the current status deletable:
 // client.documents.delete(doc.getId());
+// client.documents.delete(doc.getId(), true); // refuse with DocumentAssigned instead of cancelling
 ```
 
 ### Cancel — `PUT /documents/{documentId}/cancel`
@@ -704,7 +705,8 @@ Assignment assignment = client.assignments.create(doc.getId(),
         .setSignerStrings(signer1.getId(), signer2.getId())
         .setMessage("Please review and sign")
         .setExpiresAt("2026-12-31T23:59:00Z")
-        .setCopyReceivers(List.of(observerId)));
+        .setCopyReceivers(List.of(observerId))
+        .setReminder("weekly"));
 ```
 
 Request:
@@ -715,7 +717,8 @@ Request:
   "signers": [ { "id": "<signer1>" }, { "id": "<signer2>" } ],
   "message": "Please review and sign",
   "expires_at": "2026-12-31T23:59:00Z",
-  "copy_receivers": ["<observerId>"]
+  "copy_receiver_ids": ["<observerId>"],
+  "reminder": "weekly"
 }
 ```
 
@@ -1188,6 +1191,7 @@ Signer confirmed = client.signerSelf.confirmSignerData(documentId, signerAccessC
 VerifyEmailResponse verified = client.signerSelf.verifyEmail(codeEnteredBySigner, signerAccessCode);
 DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode);
 Signer current = signingView.getCurrentSigner();
+client.signerSelf.stopReminders(signerAccessCode); // PUT /signers/stop-reminders; no request/response body
 
 // POST /signature — documented PNG upload; the SDK also detects JPEG bytes.
 client.signerSelf.uploadSignature(signerAccessCode, signatureBytes, "signature");
@@ -1204,10 +1208,12 @@ Signer who = currentDoc.getCurrentSigner();
 
 // GET /signers/{id}/documents (pagination via page/per-page)
 PaginatedResult<DocumentDetails> mine = client.signerSelf.listDocuments(
-    signerId, signerAccessCode, Map.of("page", "1", "per_page", "20"));
+    signerId, signerAccessCode, Map.of("envelope_id", envelopeId, "page", "1", "per_page", "20"));
 
 // GET /signers/{id}/documents/search — search the signer's documents by term
 PaginatedResult<DocumentDetails> found = client.signerSelf.searchDocuments(signerId, signerAccessCode, "invoice");
+PaginatedResult<DocumentDetails> inEnvelope = client.signerSelf.searchDocuments(
+    signerId, signerAccessCode, "invoice", envelopeId);
 
 // The same two routes with the workspace's API key or bearer token (the signer must belong to the workspace)
 PaginatedResult<DocumentDetails> asWorkspace = client.signerSelf.listDocumentsAsWorkspace(signerId, Map.of());
@@ -1298,6 +1304,7 @@ workspace. This example uses existing `doc-a`, `doc-b`, and `signer-a` identifie
 ```java
 CreateEnvelopePayload payload = new CreateEnvelopePayload()
     .setName("Service agreement").setMessage("Please sign the agreement and annex.")
+    .setReminder("weekly")
     .setMaxTotalCredits(new BigDecimal("2.50"))
     .setSigners(List.of(SignerRef.of("signer-a").setVerificationMethod("Email")
         .setNotificationMethods(List.of("Email"))))
@@ -1320,6 +1327,7 @@ The SDK does not automatically retry a mutation, even when a key is supplied.
 {
   "name": "Service agreement",
   "message": "Please sign the agreement and annex.",
+  "reminder": "weekly",
   "max_total_credits": 2.50,
   "signers": [{
     "id": "signer-a", "verification_method": "Email", "notification_methods": ["Email"]

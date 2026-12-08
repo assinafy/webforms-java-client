@@ -450,6 +450,19 @@ public final class DocumentResource extends BaseResource {
     }
 
     /**
+     * {@code DELETE /documents/{document_id}?unassigned_only=...}. When true, the API atomically refuses to
+     * delete a document that already has an assignment instead of cancelling it first.
+     *
+     * @param documentId required identifier of a document in a deletable status
+     * @param unassignedOnly whether to delete only when the document has no assignment
+     */
+    public void delete(String documentId, boolean unassignedOnly) {
+        String id = requireId(documentId, "Document ID");
+        httpDelete("/documents/" + id, new TypeReference<Object>() {},
+                Map.of("unassigned_only", Boolean.toString(unassignedOnly)));
+    }
+
+    /**
      * {@code PUT /documents/{documentId}/cancel} — cancel a document in {@code pending_signature} or
      * {@code pending_identity_review} and keep it. The document moves to {@code rejected_by_user}, its signers
      * and owner are notified, and its files and history remain. A document whose signers have all signed answers

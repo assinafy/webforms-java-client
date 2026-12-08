@@ -245,14 +245,17 @@ class AssignmentResourceTest {
                 .setSignerStrings("s1")
                 .setMessage("hi")
                 .setExpiresAt("2024-12-31")
-                .setCopyReceivers(List.of("copy@example.com"));
+                .setCopyReceivers(List.of("copy@example.com"))
+                .setReminder("weekly");
         resource.create("doc-1", payload);
 
         RecordedRequest req = server.takeRequest();
         String body = req.getBody().readUtf8();
         assertThat(body).contains("\"message\":\"hi\"");
         assertThat(body).contains("\"expires_at\":\"2024-12-31\"");
-        assertThat(body).contains("\"copy_receivers\"");
+        assertThat(body).contains("\"copy_receiver_ids\":[\"copy@example.com\"]");
+        assertThat(body).contains("\"reminder\":\"weekly\"");
+        assertThat(body).doesNotContain("\"copy_receivers\"");
     }
 
     @Test
@@ -441,11 +444,12 @@ class AssignmentResourceTest {
                 .setSignerStrings("s1")
                 .setMessage("not part of estimate")
                 .setExpiresAt("2027-01-01T00:00:00Z")
-                .setCopyReceivers(List.of("copy-1")));
+                .setCopyReceivers(List.of("copy-1"))
+                .setReminder("daily"));
 
         assertThat(server.takeRequest().getBody().readUtf8())
                 .contains("\"method\":\"virtual\"", "\"signers\"")
-                .doesNotContain("message", "expires_at", "copy_receivers");
+                .doesNotContain("message", "expires_at", "copy_receiver_ids", "reminder");
     }
 
     @Test

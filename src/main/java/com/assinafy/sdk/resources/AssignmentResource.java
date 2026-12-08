@@ -89,8 +89,9 @@ public final class AssignmentResource extends BaseResource {
      * {@code {"method": "virtual"|"collect", "signers": [{"id", "verification_method":
      * "Email"|"Whatsapp"|"DigitalCertificate"|"IdDocumentFaceMatchBasic",
      * "notification_methods": ["Email"|"Whatsapp"], "step", "sign_as", "embedded"}],
-     * "entries", "message", "expires_at", "copy_receivers", "max_total_credits"}}. Each signer {@code id} is
-     * required; {@code method} defaults to virtual and {@code collect} also requires {@code entries}.
+     * "entries", "message", "expires_at", "copy_receiver_ids", "reminder", "max_total_credits"}}. Each signer
+     * {@code id} is required; {@code method} defaults to virtual and {@code collect} also requires
+     * {@code entries}.
      * Response {@code data}: the {@link Assignment}.
      *
      * @param documentId required document identifier
@@ -383,8 +384,9 @@ public final class AssignmentResource extends BaseResource {
             if (payload.getMessage() != null) body.put("message", payload.getMessage());
             if (payload.getExpiresAt() != null) body.put("expires_at", payload.getExpiresAt());
             if (payload.getCopyReceivers() != null && !payload.getCopyReceivers().isEmpty()) {
-                body.put("copy_receivers", payload.getCopyReceivers());
+                body.put("copy_receiver_ids", payload.getCopyReceivers());
             }
+            if (payload.getReminder() != null) body.put("reminder", payload.getReminder());
         }
         if (payload.getEntries() != null && !payload.getEntries().isEmpty()) {
             body.put("entries", payload.getEntries());

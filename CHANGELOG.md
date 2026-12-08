@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-08
+
+### Added
+- `signerSelf.stopReminders` stops automatic reminders for the signer's request while leaving manual reminders
+  and deadline notices enabled.
+- Assignment and envelope creation and scheduling support `daily` or `weekly` automatic email reminders.
+- `documents.delete(documentId, true)` atomically deletes only an unassigned document.
+- Signer document search accepts the `envelope_id` filter with signer or workspace credentials.
+
+### Fixed
+- Assignment creation sends copy-recipient IDs under the API's `copy_receiver_ids` field.
+- Workspace signer-document helpers reject signer access codes supplied through query maps.
+
 ## [2.12.1] - 2026-12-02
 
 ### Fixed

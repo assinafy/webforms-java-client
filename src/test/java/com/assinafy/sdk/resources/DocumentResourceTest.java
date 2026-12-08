@@ -211,6 +211,17 @@ class DocumentResourceTest {
     }
 
     @Test
+    void delete_canRequireAnUnassignedDocument() throws Exception {
+        server.enqueue(okJson(List.of()));
+
+        resource.delete("doc-1", true);
+
+        RecordedRequest req = server.takeRequest();
+        assertThat(req.getMethod()).isEqualTo("DELETE");
+        assertThat(req.getPath()).isEqualTo("/documents/doc-1?unassigned_only=true");
+    }
+
+    @Test
     void download_defaultsToCertificatedArtifact() throws Exception {
         server.enqueue(new MockResponse().setBody("PDFBYTES")
                 .setHeader("Content-Type", "application/pdf"));

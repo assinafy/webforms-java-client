@@ -120,6 +120,16 @@ public final class SignerSelfResource extends BaseResource {
     }
 
     /**
+     * {@code PUT /signers/stop-reminders} — stop automatic reminders for this signing request. The endpoint
+     * takes no request body and leaves manual reminders and deadline notices enabled.
+     *
+     * @param signerAccessCode required signer access code
+     */
+    public void stopReminders(String signerAccessCode) {
+        httpPutVoid("/signers/stop-reminders", null, signerAccessCodeQuery(signerAccessCode));
+    }
+
+    /**
      * {@code POST /verify} — verify the signer's one-time Email or Whatsapp code. The {@code signer-access-code}
      * is sent as the required query parameter and the body carries only
      * {@code {"verification-code": ...}}.
@@ -242,14 +252,15 @@ public final class SignerSelfResource extends BaseResource {
     }
 
     /**
-     * {@code GET /signers/{signer_id}/documents} as the signer, with pagination ({@code page}, {@code per-page}).
-     * Only the access code authenticates the request; workspace credentials are withheld. Response
-     * {@code data}: an array of documents, with pagination in the {@code X-Pagination-*} headers. To search by
-     * term, use {@link #searchDocuments(String, String, String)}.
+     * {@code GET /signers/{signer_id}/documents} as the signer, with pagination ({@code page}, {@code per-page})
+     * and optional {@code envelope_id}. Only the access code authenticates the request; workspace credentials
+     * are withheld. Response {@code data}: an array of documents, with pagination in the
+     * {@code X-Pagination-*} headers. To search by term, use
+     * {@link #searchDocuments(String, String, String)}.
      *
      * @param signerId required signer identifier
      * @param signerAccessCode required signer access code
-     * @param params optional pagination values
+     * @param params optional pagination and envelope values
      * @return page of the signer's documents
      * @throws ValidationException when the access code is absent or blank
      */
@@ -260,10 +271,11 @@ public final class SignerSelfResource extends BaseResource {
 
     /**
      * {@code GET /signers/{signer_id}/documents} with the workspace's own credentials (API key or bearer token).
-     * The signer must belong to the workspace. Accepts pagination ({@code page}, {@code per-page}).
+     * The signer must belong to the workspace. Accepts pagination ({@code page}, {@code per-page}) and optional
+     * {@code envelope_id}.
      *
      * @param signerId required signer identifier
-     * @param params optional pagination values
+     * @param params optional pagination and envelope values
      * @return page of the signer's documents
      */
     public PaginatedResult<DocumentDetails> listDocumentsAsWorkspace(String signerId, Map<String, String> params) {
@@ -283,7 +295,22 @@ public final class SignerSelfResource extends BaseResource {
      */
     public PaginatedResult<DocumentDetails> searchDocuments(String signerId, String signerAccessCode,
             String searchTerm) {
-        return searchSignerDocuments(signerId, searchTerm, signerAccessCodeQuery(signerAccessCode));
+        return searchDocuments(signerId, signerAccessCode, searchTerm, null);
+    }
+
+    /**
+     * {@code GET /signers/{signer_id}/documents/search} as the signer, optionally limited to one envelope.
+     *
+     * @param signerId required signer identifier
+     * @param signerAccessCode required signer access code
+     * @param searchTerm optional search term
+     * @param envelopeId optional envelope identifier
+     * @return matching document page
+     */
+    public PaginatedResult<DocumentDetails> searchDocuments(String signerId, String signerAccessCode,
+            String searchTerm, String envelopeId) {
+        return searchSignerDocuments(signerId, searchParams(searchTerm, envelopeId),
+                signerAccessCodeQuery(signerAccessCode));
     }
 
     /**
@@ -296,25 +323,52 @@ public final class SignerSelfResource extends BaseResource {
      * @return matching document page
      */
     public PaginatedResult<DocumentDetails> searchDocumentsAsWorkspace(String signerId, String searchTerm) {
-        return searchSignerDocuments(signerId, searchTerm, Map.of());
+        return searchDocumentsAsWorkspace(signerId, searchTerm, null);
+    }
+
+    /**
+     * {@code GET /signers/{signer_id}/documents/search} with workspace credentials, optionally limited to one
+     * envelope.
+     *
+     * @param signerId required signer identifier
+     * @param searchTerm optional search term
+     * @param envelopeId optional envelope identifier
+     * @return matching document page
+     */
+    public PaginatedResult<DocumentDetails> searchDocumentsAsWorkspace(String signerId,
+            String searchTerm, String envelopeId) {
+        return searchSignerDocuments(signerId, searchParams(searchTerm, envelopeId), Map.of());
     }
 
     private PaginatedResult<DocumentDetails> signerDocuments(String signerId, Map<String, String> params,
             Map<String, String> auth) {
         String sid = requireId(signerId, "Signer ID");
-        Map<String, String> query = new LinkedHashMap<>(params != null ? params : Map.of());
-        query.putAll(auth);
-        return httpGetList("/signers/" + sid + "/documents", query, DocumentDetails.class);
+        return httpGetList("/signers/" + sid + "/documents", signerDocumentQuery(params, auth),
+                DocumentDetails.class);
     }
 
-    private PaginatedResult<DocumentDetails> searchSignerDocuments(String signerId, String searchTerm,
+    private PaginatedResult<DocumentDetails> searchSignerDocuments(String signerId, Map<String, String> params,
             Map<String, String> auth) {
         String sid = requireId(signerId, "Signer ID");
-        Map<String, String> query = new LinkedHashMap<>(auth);
-        if (searchTerm != null && !searchTerm.isBlank()) {
-            query.put("search", searchTerm);
+        return httpGetList("/signers/" + sid + "/documents/search", signerDocumentQuery(params, auth),
+                DocumentDetails.class);
+    }
+
+    private static Map<String, String> signerDocumentQuery(Map<String, String> params, Map<String, String> auth) {
+        Map<String, String> query = new LinkedHashMap<>(params != null ? params : Map.of());
+        if (auth.isEmpty() && query.containsKey(SIGNER_ACCESS_CODE)) {
+            throw new ValidationException(
+                    "Workspace signer-document queries must not contain a signer access code");
         }
-        return httpGetList("/signers/" + sid + "/documents/search", query, DocumentDetails.class);
+        query.putAll(auth);
+        return query;
+    }
+
+    private static Map<String, String> searchParams(String searchTerm, String envelopeId) {
+        Map<String, String> params = new LinkedHashMap<>();
+        if (searchTerm != null && !searchTerm.isBlank()) params.put("search", searchTerm);
+        if (envelopeId != null && !envelopeId.isBlank()) params.put("envelope_id", envelopeId);
+        return params;
     }
 
     /**

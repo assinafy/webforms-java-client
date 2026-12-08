@@ -6,7 +6,8 @@ import java.util.List;
 /**
  * Options for creating an assignment (or estimating its cost). This is a builder-style holder; the resource
  * serializes it into the wire body ({@code method}, {@code signers[]}, {@code message}, {@code expires_at},
- * {@code copy_receivers}, {@code entries}) itself, so no Jackson field mapping is needed here.
+ * {@code copy_receiver_ids}, {@code reminder}, {@code entries}) itself, so no Jackson field mapping is needed
+ * here.
  */
 public final class CreateAssignmentPayload {
 
@@ -19,6 +20,7 @@ public final class CreateAssignmentPayload {
     private String message;
     private String expiresAt;
     private List<String> copyReceivers;
+    private String reminder;
     private List<?> entries;
 
     /**
@@ -125,9 +127,9 @@ public final class CreateAssignmentPayload {
     public CreateAssignmentPayload setExpiresAt(String expiresAt) { this.expiresAt = expiresAt; return this; }
 
     /**
-     * Returns optional signer IDs serialized as {@code copy_receivers}.
+     * Returns optional signer IDs serialized as {@code copy_receiver_ids}.
      *
-     * @return optional signer IDs serialized as {@code copy_receivers}
+     * @return optional signer IDs serialized as {@code copy_receiver_ids}
      */
     public List<String> getCopyReceivers() { return copyReceivers; }
 
@@ -138,6 +140,21 @@ public final class CreateAssignmentPayload {
      * @return this payload
      */
     public CreateAssignmentPayload setCopyReceivers(List<String> copyReceivers) { this.copyReceivers = copyReceivers; return this; }
+
+    /**
+     * Returns the automatic email reminder cadence.
+     *
+     * @return {@code daily}, {@code weekly}, or null for no automatic reminders
+     */
+    public String getReminder() { return reminder; }
+
+    /**
+     * Sets the automatic email reminder cadence.
+     *
+     * @param reminder {@code daily}, {@code weekly}, or null for no automatic reminders
+     * @return this payload
+     */
+    public CreateAssignmentPayload setReminder(String reminder) { this.reminder = reminder; return this; }
 
     /**
      * Returns collect page entries; prefer {@link CollectAssignmentEntry} over raw maps.
