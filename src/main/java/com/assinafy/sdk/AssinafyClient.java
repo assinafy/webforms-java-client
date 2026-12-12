@@ -22,6 +22,7 @@ import com.assinafy.sdk.resources.SignerResource;
 import com.assinafy.sdk.resources.ScheduledSendResource;
 import com.assinafy.sdk.resources.SignerSelfResource;
 import com.assinafy.sdk.resources.TagResource;
+import com.assinafy.sdk.resources.TeamResource;
 import com.assinafy.sdk.resources.TemplateResource;
 import com.assinafy.sdk.resources.WebhookResource;
 import com.assinafy.sdk.resources.UserResource;
@@ -78,6 +79,8 @@ public final class AssinafyClient {
     public final TemplateResource templates;
     /** Account tag CRUD operations. */
     public final TagResource tags;
+    /** Team membership, access and filing. */
+    public final TeamResource teams;
     /** Account field CRUD, validation, and type-catalogue operations. */
     public final FieldResource fields;
     /** Signer-access-code and public signer-facing operations. */
@@ -124,6 +127,10 @@ public final class AssinafyClient {
         final int maxRetries = options.getMaxRetries();
         final String apiKey = options.getApiKey();
         final String token = options.getToken();
+        final String language = options.getAcceptLanguage();
+        if (language != null && (language.isBlank() || !language.matches("[ -~]+"))) {
+            throw new ValidationException("Accept-Language must be nonblank printable ASCII");
+        }
         this.httpClient = SHARED_HTTP_CLIENT.newBuilder()
                 .connectionSpecs(connectionSpecs)
                 .connectTimeout(options.getTimeoutMs(), TimeUnit.MILLISECONDS)
@@ -133,9 +140,11 @@ public final class AssinafyClient {
                     Request.Builder requestBuilder = chain.request().newBuilder()
                             .header("Accept", "application/json")
                             .header("User-Agent", "assinafy-webforms-java-client-sdk");
+                    boolean apiRequest = sameOrigin(chain.request().url(), apiOrigin);
+                    if (apiRequest && language != null) requestBuilder.header("Accept-Language", language);
                     // Signer-facing and OAuth client requests carry their own credential; workspace
                     // credentials must never travel with them.
-                    if (sameOrigin(chain.request().url(), apiOrigin)
+                    if (apiRequest
                             && chain.request().tag(CredentialMode.class) == null
                             && !carriesOwnCredential(chain.request().url(), apiPath)) {
                         if (apiKey != null && !apiKey.isBlank()) {
@@ -181,6 +190,7 @@ public final class AssinafyClient {
         this.webhooks = new WebhookResource(httpClient, baseUrl, accountId);
         this.templates = new TemplateResource(httpClient, baseUrl, accountId);
         this.tags = new TagResource(httpClient, baseUrl, accountId);
+        this.teams = new TeamResource(httpClient, baseUrl, accountId);
         this.fields = new FieldResource(httpClient, baseUrl, accountId);
         this.signerSelf = new SignerSelfResource(httpClient, baseUrl);
         this.oauth = new OAuthResource(httpClient, baseUrl);
@@ -221,7 +231,8 @@ public final class AssinafyClient {
 
     /**
      * Creates a client from string configuration. Accepted aliases are {@code api_key|apiKey},
-     * {@code token|access_token|accessToken}, {@code account_id|accountId}, and {@code base_url|baseUrl}.
+     * {@code token|access_token|accessToken}, {@code account_id|accountId}, {@code base_url|baseUrl},
+     * and {@code accept_language|acceptLanguage}.
      *
      * @param config required configuration map
      * @return configured client
@@ -235,6 +246,7 @@ public final class AssinafyClient {
         String token = firstValue(config, "token", "access_token", "accessToken");
         String url = firstValue(config, "base_url", "baseUrl");
         AssinafyClientOptions opts = new AssinafyClientOptions()
+                .setAcceptLanguage(firstValue(config, "accept_language", "acceptLanguage"))
                 .setAccountId(firstValue(config, "account_id", "accountId"));
         if (apiKey != null && !apiKey.isBlank()) {
             opts.setApiKey(apiKey);
@@ -251,8 +263,8 @@ public final class AssinafyClient {
      * High-level virtual-signature workflow: upload one PDF, optionally wait for processing, create or reuse
      * every signer by email, then create the assignment. Returns the ready document, assignment, and signer IDs.
      * The API has no transaction spanning these calls. If a later stage fails, the client makes a best-effort
-     * attempt to delete the uploaded document. Account-level signers remain reusable, and cleanup failures are
-     * attached to the original exception as suppressed exceptions.
+     * attempt to delete the upload only if still unassigned. Account-level signers remain reusable.
+     * Cleanup failures are attached to the original exception as suppressed exceptions.
      *
      * @param options required upload, signer, assignment, and account options
      * @return resources produced by the workflow
@@ -337,7 +349,7 @@ public final class AssinafyClient {
             return;
         }
         try {
-            documents.delete(documentId);
+            documents.delete(documentId, true);
         } catch (RuntimeException cleanupFailure) {
             failure.addSuppressed(cleanupFailure);
         }

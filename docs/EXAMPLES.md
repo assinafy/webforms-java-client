@@ -57,6 +57,112 @@ AssinafyClient c3 = AssinafyClient.fromConfig(Map.of(
 ));
 ```
 
+## Teams and workspace identity
+
+Use the owner client for administrative calls. The JSON examples show unwrapped `data`. Each example
+assumes the named workspace, member, documents and OAuth grant belong to the caller's integration.
+
+```java
+List<Team> teams = client.teams.list();
+Team legal = client.teams.create("Legal", "sender");
+String teamId = legal.id();
+Team renamed = client.teams.update(teamId, "Legal review", null);
+Team.Membership added = client.teams.addMembers(teamId, List.of(userId));
+TeamCredentialReach reach = client.teams.getCredentialReach(userId);
+TeamCredentialReach narrowed = client.teams.setCredentialReach(userId, null, Map.of(grantId, false));
+```
+
+Creation sends `{"name":"Legal","visibility":"sender"}`. The update sends `{"name":"Legal review"}`.
+Both return a team. List returns an array of teams. Adding members sends `{"user_ids":["member"]}` and
+returns the team and access settings below. OAuth callers receive an empty `credentials` array.
+
+```json
+{
+  "team": {
+    "id": "legal", "name": "Legal review", "visibility": "sender", "member_ids": ["member"],
+    "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-01T10:05:00Z"
+  },
+  "credentials": [{
+    "user_id": "member", "api_key": false,
+    "oauth_grants": [{"id": "grant", "client": "Example", "workspace_wide": true}]
+  }]
+}
+```
+
+The two reach operations require owner API key or user-session authentication. GET has no body. PUT
+sends `{"oauth_grants":{"grant":false}}` in this example. Add `"api_key":false` to narrow that key too.
+Both return the access object without `user_id`. Here is the response after narrowing the grant.
+
+```json
+{"api_key":false,"oauth_grants":[{"id":"grant","client":"Example","workspace_wide":false}]}
+```
+
+### Filing documents
+
+Choose a team at creation to control visibility from the first request. Pass null as the final account
+argument to use the configured workspace. Outside a team, everyone in the workspace can see the document.
+
+```java
+DocumentDetails upload = client.documents.upload(new File("contract.pdf"), teamId, null);
+DocumentDetails generated = client.documents.createFromTemplate(templateId,
+    List.of(new TemplateSigner(roleId, signerId)), new CreateDocumentFromTemplateOptions().setTeamId(teamId));
+DocumentDetails filed = client.teams.moveDocument(documentId, teamId);
+DocumentEnvelope grouped = client.teams.moveEnvelope(envelopeId, teamId);
+```
+
+Multipart upload takes `file` and `team_id`. Template generation sends
+`{"signers":[{"role_id":"role","id":"signer"}],"team_id":"legal"}`. Each move sends `{"team_id":"legal"}`.
+The [document](API_REFERENCE.md#response-payload-catalog) and
+[envelope](API_REFERENCE.md#complete-request-and-response-fields) responses include `team_id`.
+For an owner, moving to null sends `{"team_id":null}` and restores workspace visibility.
+
+```java
+Team.MoveResult moved = client.teams.move(teamId, destinationTeamId);
+Team remaining = client.teams.removeMember(teamId, userId);
+boolean deleted = client.teams.delete(teamId, null);
+```
+
+Bulk move sends `{"team_id":"archive"}` and returns counts such as `{"documents":3,"envelopes":1}`.
+Removing a member takes no body and returns the team with updated `member_ids`. Deletion takes no body
+and returns `{"deleted":true}`. Pass null to protect nonempty teams, another team ID to transfer contents,
+or `""` to send `?team_id=` and release everything to the workspace.
+
+### Identity and message language
+
+```java
+AccountIdentity current = client.accounts.getIdentity();
+var address = new AccountIdentity.Address("Example Street", null, "10", "Centre", null, null, postalCode);
+var identity = new AccountIdentity(null, taxpayerId, "Example", phone, "billing@example.com",
+    null, null, null, address, null, null);
+AccountIdentity saved = client.accounts.updateIdentity(identity);
+String language = client.signerSelf.setLanguage(signerAccessCode, "en-US");
+```
+
+For the first identity save, supply real values from the workspace owner. The request omits null fields.
+
+```json
+{
+  "name":"Example","taxpayer_id":"<CPF or CNPJ>","phone_number":"<contact>","email":"billing@example.com",
+  "address":{"line1":"Example Street","house_number":"10","neighborhood":"Centre","postal_code":"<postal code>"}
+}
+```
+
+GET and PUT return the same shape. Later requests can send a subset of editable fields.
+
+```json
+{
+  "id":"identity","name":"Example","taxpayer_id":"<CPF or CNPJ>","phone_number":"<contact>",
+  "email":"billing@example.com","municipal_inscription":null,"state_inscription":null,"company":null,
+  "address":{"line1":"Example Street","line2":null,"house_number":"10","neighborhood":"Centre",
+             "city":null,"state":null,"postal_code":"<postal code>"},
+  "created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:00:00Z"
+}
+```
+
+Language selection uses only the signer access code. `{"language":"en-US"}` returns `{"language":"en"}`.
+The preference also applies to future invitations in this workspace. Use `setAcceptLanguage("en")` on the
+client options to request English API messages independently of the signer's preference.
+
 ## Accounts and authenticated user
 
 ```java
@@ -89,9 +195,9 @@ client.accounts.delete(false, created.getId());
 Account create/update sends `{"name": string?, "notification_sender_type": "User"|"Account"?}`. Account and
 user stats return `DocumentStatsRow[]`; each row contains `period`, `documents_uploaded`, `documents_sent`,
 `signature_requests`, `signature_requests_notification_email`,
-`signature_requests_notification_whatsapp`, `signature_requests_notification_bypass`,
+`signature_requests_notification_whatsapp`, optional `signature_requests_notification_bypass`,
 `signature_requests_verification_email`, `signature_requests_verification_whatsapp`,
-`signature_requests_verification_bypass`, `signature_requests_verification_digital_certificate`,
+optional `signature_requests_verification_bypass`, `signature_requests_verification_digital_certificate`,
 `signature_requests_viewed`, `signature_requests_completed`, and `documents_certified`. Daily stats require a
 `month` in `YYYY-MM` form.
 
@@ -334,9 +440,9 @@ Response `data`:
   "template_id": null,
   "name": "contract.pdf",
   "status": "uploaded",
-  "artifacts": { "original": "https://sandbox.assinafy.com.br/v1/documents/1031.../download/original" },
+  "artifacts": { "original": "https://api.assinafy.com.br/v1/documents/document-id/download/original" },
   "is_closed": false,
-  "signing_url": "https://app-sandbox.assinafy.com.br/sign/1031ff796b7215922eac00acdcca",
+  "signing_url": "https://app.example.com/sign/example",
   "decline_reason": null,
   "declined_by": null,
   "tags": [],
@@ -685,7 +791,7 @@ Signer fetched  = client.signers.get(signer.getId());                        // 
 PaginatedResult<Signer> list = client.signers.list(Map.of("search", "john"));// GET .../signers
 client.signers.update(signer.getId(), new UpdateSignerPayload()               // PUT .../signers/{id}
     .setFullName("Johnny Doe")
-    .setGovernmentId("39053344705")); // CPF/CNPJ; normalized to digits by the API
+    .setGovernmentId("39053344705")); // CPF or CNPJ
 client.signers.update(signer.getId(), new UpdateSignerPayload().setEmail("")); // clear email
 client.signers.delete(signer.getId());                                       // DELETE .../signers/{id}
 ```
@@ -830,8 +936,8 @@ List<WhatsappNotification> notifications = client.assignments.whatsappNotificati
 // POST .../assignments/{asg}  — submit collect-method field values (entries is a JSON array)
 client.assignments.signEntries(documentId, assignmentId, signerAccessCode, List.of(
     new AssignmentSignEntry("item-1", "field-1", "page-1", "John Doe")));
-// A virtual assignment ignores the body: the SDK sends [] for an empty list or null.
-client.assignments.sign(documentId, assignmentId, signerAccessCode, List.of());
+// For a virtual assignment use this call instead, with an empty array.
+// client.assignments.sign(documentId, assignmentId, signerAccessCode, List.of());
 
 // Mutually exclusive alternative (do not run after signEntries): PUT .../assignments/{asg}/reject
 // client.assignments.decline(documentId, assignmentId, signerAccessCode, "Not happy with clause 3");
@@ -1191,11 +1297,11 @@ Signer confirmed = client.signerSelf.confirmSignerData(documentId, signerAccessC
 VerifyEmailResponse verified = client.signerSelf.verifyEmail(codeEnteredBySigner, signerAccessCode);
 DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode);
 Signer current = signingView.getCurrentSigner();
-client.signerSelf.stopReminders(signerAccessCode); // PUT /signers/stop-reminders; no request/response body
+client.signerSelf.stopReminders(signerAccessCode); // PUT /signers/stop-reminders, empty request and data []
 
-// POST /signature — documented PNG upload; the SDK also detects JPEG bytes.
+// Collect signing needs both images, including forms without an initials field.
 client.signerSelf.uploadSignature(signerAccessCode, signatureBytes, "signature");
-client.signerSelf.uploadSignature(signerAccessCode, signatureBytes, "signature", true); // ?reuse=true
+client.signerSelf.uploadSignature(signerAccessCode, initialBytes, "initial");
 byte[] saved = client.signerSelf.downloadSignature(signerAccessCode, "signature"); // GET /signature/{type}
 ```
 
@@ -1250,8 +1356,9 @@ List<String> signerIds = result.getSignerIds();
 ```
 
 This helper uploads the file, waits until it is processable, deliberately reuses signers by exact email when
-present, and creates a `virtual` assignment. If a later step fails, it makes a best-effort deletion of the
-uploaded document. Account-scoped signers remain reusable and are never deleted automatically, because another
+present, and creates a `virtual` assignment. If a later step fails, the helper requests deletion with
+`unassigned_only=true`. An assigned document survives even when the response was lost. Account-scoped
+signers remain reusable and are never deleted automatically because another
 workflow may already reference them. Cleanup errors are attached to the original exception as suppressed
 exceptions.
 

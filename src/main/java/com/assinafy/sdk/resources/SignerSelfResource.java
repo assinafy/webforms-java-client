@@ -120,6 +120,22 @@ public final class SignerSelfResource extends BaseResource {
     }
 
     /**
+     * {@code PUT /signers/language} selects the signing page and message language before verification.
+     * @param signerAccessCode required signer access code
+     * @param language pt-BR, en, or a supported regional variant
+     * @return canonical language saved for the signer
+     */
+    public String setLanguage(String signerAccessCode, String language) {
+        requireValue(language, "Language");
+        JsonNode result = httpPut("/signers/language", Map.of("language", language), JsonNode.class,
+                signerAccessCodeQuery(signerAccessCode));
+        if (result == null || !result.path("language").isTextual()) {
+            throw new ValidationException("Missing signer language in response");
+        }
+        return result.get("language").asText();
+    }
+
+    /**
      * {@code PUT /signers/stop-reminders} — stop automatic reminders for this signing request. The endpoint
      * takes no request body and leaves manual reminders and deadline notices enabled.
      *

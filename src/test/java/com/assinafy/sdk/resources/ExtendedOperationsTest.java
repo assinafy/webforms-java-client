@@ -360,12 +360,12 @@ class ExtendedOperationsTest {
     void templateCreationCarriesCeilingEmbeddingAndIdempotencyKey() throws Exception {
         ok("{\"id\":\"doc\"}");
         client.documents.createFromTemplate("template", List.of(new TemplateSigner("role", "signer").setEmbedded(true)),
-                new CreateDocumentFromTemplateOptions().setIdempotencyKey("template-request")
+                new CreateDocumentFromTemplateOptions().setTeamId("legal").setIdempotencyKey("template-request")
                         .setMaxTotalCredits(new BigDecimal("0.50")));
         var sent = request("POST", "/accounts/acc/templates/template/documents");
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("template-request");
         assertThat(body(sent)).isEqualTo(JSON.readTree("{\"signers\":[{\"role_id\":\"role\",\"id\":\"signer\","
-                + "\"embedded\":true}],\"max_total_credits\":0.50}"));
+                + "\"embedded\":true}],\"team_id\":\"legal\",\"max_total_credits\":0.50}"));
     }
 
     @Test
@@ -412,5 +412,186 @@ class ExtendedOperationsTest {
         ok("{\"signer_access_code\":\"code\"}");
         client.embed.exchange("d".repeat(64), null);
         assertNoWorkspaceAuth(server.takeRequest());
+    }
+
+    @Test
+    void workspaceIdentityOnlySendsEditableFieldsAndOmitsNulls() throws Exception {
+        String identity = """
+                {"id":"person","name":"Example","taxpayer_id":"sample","phone_number":"123",
+                 "email":"example@example.com","municipal_inscription":"123","state_inscription":"ISENTO",
+                 "company":"Example Co","created_at":"2026-01-01","updated_at":"2026-01-02",
+                 "address":{"line1":"First","line2":null,"house_number":"1","neighborhood":"Centre",
+                            "city":"City","state":"SP","postal_code":"12345"}}
+                """;
+        ok(identity);
+        var saved = client.accounts.getIdentity();
+        request("GET", "/accounts/acc/customer");
+        assertThat(saved.id()).isEqualTo("person");
+        assertThat(saved.updatedAt()).isEqualTo("2026-01-02");
+        assertThat(saved.address().postalCode()).isEqualTo("12345");
+        assertThat(saved.toString()).doesNotContain("example@example.com");
+        ok(identity);
+        assertThat(client.accounts.updateIdentity(saved, "other").taxpayerId()).isEqualTo("sample");
+        assertThat(body(request("PUT", "/accounts/other/customer"))).isEqualTo(JSON.readTree("""
+                {"name":"Example","taxpayer_id":"sample","phone_number":"123","email":"example@example.com",
+                 "municipal_inscription":"123","state_inscription":"ISENTO","company":"Example Co",
+                 "address":{"line1":"First","house_number":"1","neighborhood":"Centre",
+                            "city":"City","state":"SP","postal_code":"12345"}}
+                """));
+        ok("{\"type\":\"custom_contract\",\"features\":[{\"id\":\"f\",\"code\":\"Embed\",\"name\":\"Embed\"}]}");
+        var usage = client.accounts.usage();
+        assertThat(usage.type()).isEqualTo("custom_contract");
+        assertThat(usage.features().getFirst().code()).isEqualTo("Embed");
+        request("GET", "/accounts/acc/usage");
+    }
+
+    @Test
+    void teamLifecyclePreservesExplicitNullAndAllThreeDeletionChoices() throws Exception {
+        String team = """
+                {"id":"t","name":"Legal","visibility":"team","member_ids":["u"],
+                 "created_at":"2026-12-01","updated_at":"2026-12-02"}
+                """;
+        String base = "/accounts/acc/teams";
+        ok("null");
+        assertThat(client.teams.list("other")).isEmpty();
+        request("GET", "/accounts/other/teams");
+        ok(team);
+        var created = client.teams.create("Legal", null);
+        assertThat(created.updatedAt()).isEqualTo("2026-12-02");
+        assertThat(body(request("POST", base))).isEqualTo(JSON.readTree("{\"name\":\"Legal\"}"));
+        ok("[" + team + "]");
+        assertThat(client.teams.list()).containsExactly(created);
+        request("GET", base);
+        ok(team);
+        client.teams.update("t", null, "team");
+        assertThat(body(request("PUT", base + "/t"))).isEqualTo(JSON.readTree("{\"visibility\":\"team\"}"));
+        ok("{\"team_id\":\"t\"}");
+        assertThat(client.teams.moveDocument("d", "t").getTeamId()).isEqualTo("t");
+        assertThat(body(request("PUT", "/documents/d/team"))).isEqualTo(JSON.readTree("{\"team_id\":\"t\"}"));
+        ok("{\"team_id\":\"t\"}");
+        assertThat(client.teams.moveEnvelope("e", "t").teamId()).isEqualTo("t");
+        assertThat(body(request("PUT", "/accounts/acc/envelopes/e/team")))
+                .isEqualTo(JSON.readTree("{\"team_id\":\"t\"}"));
+        ok("{\"documents\":2,\"envelopes\":1}");
+        var result = client.teams.move("t", null);
+        assertThat(result.documents()).isEqualTo(2);
+        assertThat(result.envelopes()).isEqualTo(1);
+        assertThat(body(request("PUT", base + "/t/move"))).isEqualTo(JSON.readTree("{\"team_id\":null}"));
+        for (String destination : new String[]{null, "", "next"}) {
+            ok("{\"deleted\":true}");
+            assertThat(client.teams.delete("t", destination)).isTrue();
+            request("DELETE", base + "/t" + (destination == null ? "" : "?team_id=" + destination));
+        }
+    }
+
+    @Test
+    void teamMembershipAndReachKeepFalseDistinctFromOmission() throws Exception {
+        String reach = """
+                {"user_id":"u","api_key":false,"oauth_grants":[{"id":"g","client":null,"workspace_wide":true}]}
+                """;
+        String members = "/accounts/acc/teams/t/members";
+        String access = "/accounts/acc/members/u/credentials";
+        ok("{\"team\":{\"id\":\"t\",\"member_ids\":[\"u\"]},\"credentials\":[" + reach + "]}");
+        var added = client.teams.addMembers("t", List.of("u"));
+        assertThat(added.team().memberIds()).containsExactly("u");
+        assertThat(body(request("POST", members))).isEqualTo(JSON.readTree("{\"user_ids\":[\"u\"]}"));
+        ok(reach);
+        var settings = client.teams.getCredentialReach("u");
+        assertThat(added.credentials()).containsExactly(settings);
+        assertThat(settings.oauthGrants().getFirst().workspaceWide()).isTrue();
+        request("GET", access);
+        ok(reach);
+        client.teams.setCredentialReach("u", false, Map.of("g", true));
+        assertThat(body(request("PUT", access)))
+                .isEqualTo(JSON.readTree("{\"api_key\":false,\"oauth_grants\":{\"g\":true}}"));
+        ok(reach);
+        client.teams.setCredentialReach("u", null, Map.of("g", false));
+        assertThat(body(request("PUT", access))).isEqualTo(JSON.readTree("{\"oauth_grants\":{\"g\":false}}"));
+        ok("{\"id\":\"t\",\"member_ids\":[]}");
+        assertThat(client.teams.removeMember("t", "u").memberIds()).isEmpty();
+        request("DELETE", members + "/u");
+    }
+
+    @Test
+    void teamUploadUsesMultipartAndListIncludesTeam() throws Exception {
+        ok("{\"id\":\"d\",\"team_id\":\"legal\"}");
+        var uploaded = client.documents.upload(new byte[]{1}, "file.pdf", "legal", null);
+        assertThat(uploaded.getTeamId()).isEqualTo("legal");
+        var upload = request("POST", "/accounts/acc/documents");
+        assertThat(upload.getBody().readUtf8()).contains("name=\"file\"; filename=\"file.pdf\"",
+                "name=\"team_id\"\r\n\r\nlegal\r\n");
+        ok("[{\"id\":\"d\",\"team_id\":\"legal\"}]");
+        assertThat(client.documents.list().getData().getFirst().getTeamId()).isEqualTo("legal");
+        request("GET", "/accounts/acc/documents");
+    }
+
+    @Test
+    void languageUsesSignerCodeAloneAndReturnsTheCanonicalValue() throws Exception {
+        var localized = AssinafyClient.fromConfig(Map.of("api_key", "key", "accept_language", "en-US",
+                "base_url", server.url("/v1").toString()));
+        ok("{\"language\":\"en\"}");
+        assertThat(localized.signerSelf.setLanguage("abc", "en-US")).isEqualTo("en");
+        var sent = request("PUT", "/signers/language?signer-access-code=abc");
+        assertThat(sent.getHeader("X-Api-Key")).isNull();
+        assertThat(sent.getHeader("Authorization")).isNull();
+        assertThat(sent.getHeader("Accept-Language")).isEqualTo("en-US");
+        assertThat(body(sent)).isEqualTo(JSON.readTree("{\"language\":\"en-US\"}"));
+        ok("{\"language\":\"pt-BR\"}");
+        assertThat(client.users.getSelf().getLanguage()).isEqualTo("pt-BR");
+        assertThat(request("GET", "/users/self").getHeader("Accept-Language")).isNull();
+        ok("{\"language\":\"en\"}");
+        assertThat(client.signerSelf.getSelf("abc").getLanguage()).isEqualTo("en");
+        assertThatThrownBy(() -> client.signerSelf.setLanguage(" ", "en")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> AssinafyClient.fromConfig(Map.of("acceptLanguage", "en\ninvalid")))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void certificateExclusivityIsPerEnvelopeDocument() throws Exception {
+        var certificate = SignerRef.of("signer").setVerificationMethod("DigitalCertificate");
+        var payload = envelope().setSigners(List.of(certificate, SignerRef.of("other")));
+        assertThatThrownBy(() -> client.envelopes.create(payload)).isInstanceOf(ValidationException.class);
+        payload.setDocuments(List.of(document().setSignerIds(List.of("signer", "other"))));
+        assertThatThrownBy(() -> client.envelopes.estimateCost(payload)).isInstanceOf(ValidationException.class);
+        payload.setDocuments(List.of(document(), document().setId("second").setSignerIds(List.of("other"))));
+        ok("{\"id\":\"env\"}");
+        assertThat(client.envelopes.create(payload).id()).isEqualTo("env");
+        request("POST", "/accounts/acc/envelopes");
+        assertThatThrownBy(() -> client.envelopes.addDocument("env", document().setMethod("collect")))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.envelopes.addDocument("env", document().setSignerIds(List.of("s", "s"))))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.envelopes.addDocument("env",
+                document().setMaxTotalCredits(BigDecimal.TEN.negate())))
+                .isInstanceOf(ValidationException.class);
+        assertThat(server.getRequestCount()).isOne();
+    }
+
+    @Test
+    void rejectsInvalidFilingAndSignerCombinationsBeforeSending() {
+        assertThatThrownBy(() -> client.teams.create("x".repeat(65), null))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.teams.update("t", null, "invalid"))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.teams.delete("../other", null)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.teams.move("t", "")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.teams.addMembers("t", List.of())).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.teams.setCredentialReach("u", null, Map.of()))
+                .isInstanceOf(ValidationException.class);
+        var channels = SignerRef.of("s").setNotificationMethods(List.of("Email", "Whatsapp"));
+        assertThatThrownBy(() -> client.assignments.estimateCost("d",
+                new CreateAssignmentPayload().setSigners(List.of(channels))))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.documents.createFromTemplate("t", List.of(new TemplateSigner("r", "s")
+                .setVerificationMethod("Whatsapp").setNotificationMethods(List.of("Email")))))
+                .isInstanceOf(ValidationException.class);
+        for (String method : List.of("DigitalCertificate", "IdDocumentFaceMatchBasic")) {
+            var signer = SignerRef.of("signer").setEmbedded(true).setVerificationMethod(method);
+            assertThatThrownBy(() -> client.envelopes.create(envelope().setSigners(List.of(signer))))
+                    .isInstanceOf(ValidationException.class);
+        }
+        assertThatThrownBy(() -> client.envelopes.create(envelope().setMaxTotalCredits(new BigDecimal("-0.01"))))
+                .isInstanceOf(ValidationException.class);
+        assertThat(server.getRequestCount()).isZero();
     }
 }

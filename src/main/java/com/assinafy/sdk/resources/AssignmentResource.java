@@ -342,18 +342,7 @@ public final class AssignmentResource extends BaseResource {
         if (payload == null) {
             throw new ValidationException("Assignment payload is required");
         }
-        String method = payload.getMethod() != null ? payload.getMethod() : "virtual";
-        if (!"virtual".equals(method) && !"collect".equals(method)) {
-            throw new ValidationException("Assignment method must be 'virtual' or 'collect'");
-        }
-        boolean hasEntries = payload.getEntries() != null && !payload.getEntries().isEmpty();
-        if ("collect".equals(method) && !hasEntries) {
-            throw new ValidationException("At least one collect entry is required");
-        }
-
-        // Required for both methods: creation needs to know who signs, and an estimate is priced
-        // per signer. The contract marks `signers` required only for `virtual`, but the API
-        // answers a signer-less body with 400 "Pelo menos um signatários precisa ser informado."
+        String method = assignmentMethod(payload.getMethod(), payload.getEntries());
         List<SignerRef> signerRefs = payload.resolveSignerRefs();
         if (signerRefs.isEmpty()) {
             throw new ValidationException("At least one signer is required");
@@ -376,9 +365,7 @@ public final class AssignmentResource extends BaseResource {
         body.put("signers", normalisedSigners);
         if (!estimate) {
             if (payload.getMaxTotalCredits() != null) {
-                if (payload.getMaxTotalCredits().signum() < 0) {
-                    throw new ValidationException("Credit ceiling must be non-negative");
-                }
+                validateCreditCeiling(payload.getMaxTotalCredits());
                 body.put("max_total_credits", payload.getMaxTotalCredits());
             }
             if (payload.getMessage() != null) body.put("message", payload.getMessage());
@@ -402,6 +389,7 @@ public final class AssignmentResource extends BaseResource {
         if (ref == null) {
             throw new ValidationException("Signer references cannot be null");
         }
+        validateSignerMethods(ref.getVerificationMethod(), ref.getNotificationMethods(), ref.getEmbedded());
         String id = ref.getId();
         Map<String, Object> result = new LinkedHashMap<>();
         if (!estimate) {

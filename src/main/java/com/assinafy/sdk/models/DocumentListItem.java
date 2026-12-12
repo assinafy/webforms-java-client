@@ -13,6 +13,22 @@ public final class DocumentListItem {
     public DocumentListItem() {}
 
     private String id;
+
+    @JsonProperty("team_id")
+    private String teamId;
+
+    /**
+     * Returns the team identifier.
+     * @return team identifier, or null when unset
+     */
+    public String getTeamId() { return teamId; }
+
+    /**
+     * Sets the team identifier.
+     * @param value team identifier, or null
+     */
+    public void setTeamId(String value) { teamId = value; }
+
     private String name;
     private String status;
     private String resource;

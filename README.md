@@ -18,12 +18,12 @@ O SDK exige Java 25+, Maven 3.9.16+ quando usado com Maven e TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.12.0</version>
+    <version>2.14.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.12.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.14.0'
 ```
 
 O Maven Central não exige credenciais de repositório. O guia de instalação cobre GitHub Packages e Gradle
@@ -38,6 +38,7 @@ armazenamento de segredos; o SDK não lê arquivos `.env`.
 AssinafyClient client = new AssinafyClient(new AssinafyClientOptions()
     .setApiKey(System.getenv("ASSINAFY_API_KEY"))
     .setAccountId(System.getenv("ASSINAFY_ACCOUNT_ID"))
+    .setAcceptLanguage("pt-BR")
     .setTimeoutMs(30_000)
     .setMaxRetries(2));
 ```
@@ -92,35 +93,34 @@ DigitalCertificate usa o certificado ICP-Brasil A1/A3 do signatário no fluxo We
 PAdES qualificado. Na biometria, `InReview` permite assinar, mas segura a certificação até o workspace aprovar
 ou rejeitar a evidência privada. Estime primeiro porque recursos do plano e créditos variam.
 
-Chamadas do signatário usam somente `signer-access-code`; o cliente não envia credenciais do workspace.
+As chamadas do signatário usam apenas `signer-access-code`. Antes da verificação, o signatário pode
+escolher `en` ou `pt-BR` com `signerSelf.setLanguage`. Neste fluxo virtual por e-mail, solicite o código e o
+aceite explícito dos termos. Envie a assinatura somente quando o signatário confirmar que deseja assinar.
 
 ```java
-client.signerSelf.confirmSignerData(document.getId(), signerAccessCode,
-    new ConfirmSignerDataPayload().setEmail("signer@example.com").setHasAcceptedTerms(true));
 client.signerSelf.verifyEmail(codeEnteredBySigner, signerAccessCode);
+client.signerSelf.confirmSignerData(document.getId(), signerAccessCode,
+    new ConfirmSignerDataPayload().setEmail(signer.getEmail()).setHasAcceptedTerms(termsAccepted));
 DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode);
-
-// Somente para IdDocumentFaceMatchBasic, após consentimento explícito do signatário:
-if (biometriaObrigatoria && signatarioConsentiu) {
-    IdentityVerificationStatus identity = client.signerSelf.getIdentityVerification(signerAccessCode);
-    if (identity.canStart()) redirecionarSignatario(
-        client.signerSelf.startIdentityVerification(signerAccessCode, true).url());
+if (termsAccepted && signerConfirmed) {
+    client.assignments.signEntries(signingView.getId(), assignment.getId(), signerAccessCode, List.of());
 }
-
-client.signerSelf.uploadSignature(signerAccessCode, assinaturaPng, "signature", true);
-// Envie os AssignmentSignEntry não vazios representados por signingView.getAssignment().getItems().
 ```
 
-Confirme dados e termos antes de `getSign` e da assinatura; obtenha o código com o signatário.
-Conclua assignments comuns com `assignments.signEntries`; cada item leva os IDs de item, campo e página
-devolvidos, além do valor em string. A assinatura com certificado termina no navegador; o SDK não fabrica
-material de certificado. Consulte o status ou processe webhooks idempotentemente e baixe o artefato final.
+Para `collect`, envie a assinatura e a rubrica com `uploadSignature` e forneça os valores obrigatórios
+de `AssignmentSignEntry`. Para biometria, consulte `getIdentityVerification` e obtenha consentimento explícito
+antes de `startIdentityVerification`. Veja o [fluxo](docs/EXAMPLES.md#signer-facing-authorised-via-signer-access-code-query-param).
+Aguarde a certificação por webhook ou consulta. Para assinatura qualificada, solicite `pades`.
 
 ```java
-DocumentDetails current = client.documents.details(document.getId()); // interromper: documents.cancel(id)
-byte[] signedPdf = client.documents.download(document.getId(), "certificated");
-byte[] qualifiedPdf = client.documents.download(document.getId(), "pades"); // só DigitalCertificate
+DocumentDetails current = client.documents.details(document.getId());
+if ("certificated".equals(current.getStatus())) {
+    byte[] signedPdf = client.documents.download(current.getId(), "certificated");
+}
 ```
+
+Para restringir a visibilidade desde o envio, passe `teamId` e a conta a `documents.upload`.
+Veja [equipes, identidade do workspace e acesso](docs/EXAMPLES.md#teams-and-workspace-identity).
 
 ## Envelopes e assinatura integrada
 
@@ -192,8 +192,5 @@ O build exige Java 25, trata warnings do compilador como erros, roda testes unit
 perfil de release. Testes live usam as variáveis de [Instalação](docs/INSTALLATION.md#building-and-sandbox-tests)
 e nunca miram produção.
 
-- [Referência da API](docs/API_REFERENCE.md) — todas as operações e o catálogo completo de payloads
-- [Exemplos](docs/EXAMPLES.md) — Java e JSON por endpoint
-- [Instalação](docs/INSTALLATION.md) — repositórios e ferramentas de build
 - [Changelog](CHANGELOG.md) — comportamento publicado
 - [Licença](LICENSE) — MIT

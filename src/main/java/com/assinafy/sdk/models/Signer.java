@@ -13,6 +13,22 @@ import java.util.List;
 public final class Signer {
 
     private String id;
+
+    @JsonProperty("language")
+    private String language;
+
+    /**
+     * Returns the preferred language.
+     * @return preferred language, or null when unset
+     */
+    public String getLanguage() { return language; }
+
+    /**
+     * Sets the preferred language.
+     * @param value preferred language, or null
+     */
+    public void setLanguage(String value) { language = value; }
+
     private String resource;
 
     @JsonProperty("full_name")

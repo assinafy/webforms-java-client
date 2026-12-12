@@ -72,6 +72,17 @@ public final class DocumentResource extends BaseResource {
      * @return created document
      */
     public DocumentDetails upload(File file, String accountId) {
+        return upload(file, null, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{accountId}/documents} with optional team filing.
+     * @param file PDF, DOC, DOCX or ODT file
+     * @param teamId team identifier or null to omit it
+     * @param accountId workspace override or null
+     * @return created document
+     */
+    public DocumentDetails upload(File file, String teamId, String accountId) {
         if (file == null) {
             throw new ValidationException("File is required");
         }
@@ -79,7 +90,7 @@ public final class DocumentResource extends BaseResource {
             throw new ValidationException("File does not exist, is not a regular file, or is not readable");
         }
         MediaType type = uploadType(file.getName(), file.length());
-        return uploadMultipart(file.getName(), RequestBody.create(file, type), accountId);
+        return uploadMultipart(file.getName(), RequestBody.create(file, type), teamId, accountId);
     }
 
     /**
@@ -103,11 +114,23 @@ public final class DocumentResource extends BaseResource {
      * @return created document
      */
     public DocumentDetails upload(byte[] bytes, String fileName, String accountId) {
+        return upload(bytes, fileName, null, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{accountId}/documents} with optional team filing.
+     * @param bytes file contents
+     * @param fileName file name with supported extension
+     * @param teamId team identifier or null to omit it
+     * @param accountId workspace override or null
+     * @return created document
+     */
+    public DocumentDetails upload(byte[] bytes, String fileName, String teamId, String accountId) {
         if (bytes == null || bytes.length == 0) {
             throw new ValidationException("File bytes are required");
         }
         MediaType type = uploadType(fileName, bytes.length);
-        return uploadMultipart(fileName, RequestBody.create(bytes, type), accountId);
+        return uploadMultipart(fileName, RequestBody.create(bytes, type), teamId, accountId);
     }
 
     /**
@@ -138,12 +161,14 @@ public final class DocumentResource extends BaseResource {
         return type;
     }
 
-    private DocumentDetails uploadMultipart(String fileName, RequestBody fileBody, String accountId) {
-        RequestBody multipart = new MultipartBody.Builder()
+    private DocumentDetails uploadMultipart(String fileName, RequestBody fileBody, String teamId,
+            String accountId) {
+        MultipartBody.Builder multipart = new MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
-                .addFormDataPart("file", fileName, fileBody)
-                .build();
-        DocumentDetails document = httpPost(accountPath(accountId) + "/documents", multipart, DocumentDetails.class);
+                .addFormDataPart("file", fileName, fileBody);
+        if (teamId != null) multipart.addFormDataPart("team_id", requireId(teamId, "Team ID"));
+        DocumentDetails document = httpPost(accountPath(accountId) + "/documents", multipart.build(),
+                DocumentDetails.class);
         if (document == null || document.getId() == null) {
             throw new ValidationException("Upload succeeded but no document ID was returned");
         }
@@ -520,15 +545,14 @@ public final class DocumentResource extends BaseResource {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("signers", signers);
         if (options != null) {
+            if (options.getTeamId() != null) body.put("team_id", requireId(options.getTeamId(), "Team ID"));
             if (options.getName() != null) body.put("name", options.getName());
             if (options.getMessage() != null) body.put("message", options.getMessage());
             if (options.getExpiresAt() != null) body.put("expires_at", options.getExpiresAt());
             if (options.getEditorFields() != null) body.put("editor_fields", options.getEditorFields());
             if (options.getTags() != null) body.put("tags", options.getTags());
             if (options.getMaxTotalCredits() != null) {
-                if (options.getMaxTotalCredits().signum() < 0) {
-                    throw new ValidationException("Credit ceiling must be non-negative");
-                }
+                validateCreditCeiling(options.getMaxTotalCredits());
                 body.put("max_total_credits", options.getMaxTotalCredits());
             }
         }
@@ -842,6 +866,8 @@ public final class DocumentResource extends BaseResource {
             if (signer == null || signer.getRoleId() == null || signer.getRoleId().isBlank()) {
                 throw new ValidationException("Template signer role ID is required");
             }
+            validateSignerMethods(signer.getVerificationMethod(), signer.getNotificationMethods(),
+                    signer.getEmbedded());
             if (requireSignerIdentity && (signer.getId() == null || signer.getId().isBlank())) {
                 requireEmail(signer.getEmail(), "Template signer email");
             }

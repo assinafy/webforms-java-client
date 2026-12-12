@@ -221,6 +221,38 @@ public abstract class BaseResource {
         }
     }
 
+    static void validateSignerMethods(String verification, List<String> notifications, Boolean embedded) {
+        if (Boolean.TRUE.equals(embedded) && ("DigitalCertificate".equals(verification)
+                || "IdDocumentFaceMatchBasic".equals(verification))) {
+            throw new ValidationException("Embedded signing requires Email or Whatsapp verification");
+        }
+        if (notifications == null || notifications.isEmpty()) return;
+        String channel = notifications.getFirst();
+        if (notifications.size() != 1 || !("Email".equals(channel) || "Whatsapp".equals(channel))) {
+            throw new ValidationException("Choose one notification channel: Email or Whatsapp");
+        }
+        if (("Email".equals(verification) || "Whatsapp".equals(verification)) && !channel.equals(verification)) {
+            throw new ValidationException("Notification channel must match Email or Whatsapp verification");
+        }
+    }
+
+    static String assignmentMethod(String method, List<?> entries) {
+        if (method == null) return "virtual";
+        if (!"virtual".equals(method) && !"collect".equals(method)) {
+            throw new ValidationException("Assignment method must be 'virtual' or 'collect'");
+        }
+        if ("collect".equals(method) && (entries == null || entries.isEmpty())) {
+            throw new ValidationException("At least one collect entry is required");
+        }
+        return method;
+    }
+
+    static void validateCreditCeiling(java.math.BigDecimal ceiling) {
+        if (ceiling != null && ceiling.signum() < 0) {
+            throw new ValidationException("Credit ceiling must be non-negative");
+        }
+    }
+
     /**
      * Validates a signer's decline reason: required and at most 2000 characters.
      *

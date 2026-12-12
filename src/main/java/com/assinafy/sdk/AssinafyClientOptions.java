@@ -8,6 +8,7 @@ public final class AssinafyClientOptions {
 
     private String apiKey;
     private String token;
+    private String acceptLanguage;
     private String accountId;
     private String baseUrl = DEFAULT_BASE_URL;
     private int timeoutMs = 30_000;
@@ -15,6 +16,19 @@ public final class AssinafyClientOptions {
 
     /** Creates options with production URL, 30-second timeout, and SDK retries disabled. */
     public AssinafyClientOptions() {}
+
+    /**
+     * Returns the requested API message languages.
+     * @return Accept-Language header value or null
+     */
+    public String getAcceptLanguage() { return acceptLanguage; }
+
+    /**
+     * Requests localized API messages without changing recipient preferences.
+     * @param value Accept-Language header such as en or pt-BR, or null to omit
+     * @return this options object
+     */
+    public AssinafyClientOptions setAcceptLanguage(String value) { acceptLanguage = value; return this; }
 
     /**
      * Returns API key sent as {@code X-Api-Key}, or {@code null}.

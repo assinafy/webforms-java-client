@@ -18,12 +18,12 @@ The SDK requires Java 25+, Maven 3.9.16+ when using Maven, and TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.12.0</version>
+    <version>2.14.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.12.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.14.0'
 ```
 
 Maven Central needs no repository credentials. GitHub Packages and Gradle Kotlin DSL are covered in the
@@ -38,6 +38,7 @@ or secret storage; the SDK does not read `.env` files.
 AssinafyClient client = new AssinafyClient(new AssinafyClientOptions()
     .setApiKey(System.getenv("ASSINAFY_API_KEY"))
     .setAccountId(System.getenv("ASSINAFY_ACCOUNT_ID"))
+    .setAcceptLanguage("en")
     .setTimeoutMs(30_000)
     .setMaxRetries(2));
 ```
@@ -92,35 +93,34 @@ DigitalCertificate supports the signer's ICP-Brasil A1/A3 certificate through th
 produces a qualified PAdES artifact. Biometric `InReview` allows signing but holds certification until the
 workspace approves or rejects the private evidence. Estimate first because plan features and credits vary.
 
-Signer-facing calls use only `signer-access-code`; the client deliberately withholds workspace credentials.
+Signer calls use only `signer-access-code`. The signer may choose `en` or `pt-BR` with
+`signerSelf.setLanguage` before verification. In this virtual email flow, collect the code and explicit
+consent to the terms from the signer. Submit only after the signer confirms their intent to sign.
 
 ```java
-client.signerSelf.confirmSignerData(document.getId(), signerAccessCode,
-    new ConfirmSignerDataPayload().setEmail("signer@example.com").setHasAcceptedTerms(true));
 client.signerSelf.verifyEmail(codeEnteredBySigner, signerAccessCode);
+client.signerSelf.confirmSignerData(document.getId(), signerAccessCode,
+    new ConfirmSignerDataPayload().setEmail(signer.getEmail()).setHasAcceptedTerms(termsAccepted));
 DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode);
-
-// Only for IdDocumentFaceMatchBasic, after the signer explicitly consents:
-if (biometricRequired && signerConsented) {
-    IdentityVerificationStatus identity = client.signerSelf.getIdentityVerification(signerAccessCode);
-    if (identity.canStart()) redirectSignerTo(
-        client.signerSelf.startIdentityVerification(signerAccessCode, true).url());
+if (termsAccepted && signerConfirmed) {
+    client.assignments.signEntries(signingView.getId(), assignment.getId(), signerAccessCode, List.of());
 }
-
-client.signerSelf.uploadSignature(signerAccessCode, signaturePng, "signature", true);
-// Submit the non-empty AssignmentSignEntry values represented by signingView.getAssignment().getItems().
 ```
 
-Confirm data and terms before `getSign` and signing; collect the verification code from the signer.
-Complete ordinary assignments with `assignments.signEntries`; every entry carries the returned item, field, and
-page IDs plus its string value. Certificate signing is completed in the browser, not by fabricating certificate
-material in the SDK. Poll status or consume signed webhooks idempotently, then download the final artifact.
+For `collect`, upload both signature and initials with `uploadSignature` and supply the required
+`AssignmentSignEntry` values. For biometrics, check `getIdentityVerification` and obtain explicit consent
+before `startIdentityVerification`. Follow the [signer flow](docs/EXAMPLES.md#signer-facing-authorised-via-signer-access-code-query-param).
+Use webhooks or poll until certification. For a qualified signature, request `pades` instead.
 
 ```java
-DocumentDetails current = client.documents.details(document.getId()); // to stop it: documents.cancel(id)
-byte[] signedPdf = client.documents.download(document.getId(), "certificated");
-byte[] qualifiedPdf = client.documents.download(document.getId(), "pades"); // DigitalCertificate only
+DocumentDetails current = client.documents.details(document.getId());
+if ("certificated".equals(current.getStatus())) {
+    byte[] signedPdf = client.documents.download(current.getId(), "certificated");
+}
 ```
+
+To restrict visibility from upload, pass `teamId` and the account override to `documents.upload`.
+See [teams, workspace identity and access](docs/EXAMPLES.md#teams-and-workspace-identity).
 
 ## Envelopes and embedded signing
 
@@ -192,8 +192,5 @@ The build enforces Java 25, compiler warnings as errors, unit tests, and release
 sandbox tests require the environment variables in [Installation](docs/INSTALLATION.md#building-and-sandbox-tests);
 they never target production.
 
-- [API reference](docs/API_REFERENCE.md) — every operation and complete payload catalog
-- [Examples](docs/EXAMPLES.md) — endpoint-by-endpoint Java and JSON
-- [Installation](docs/INSTALLATION.md) — repositories and build tools
 - [Changelog](CHANGELOG.md) — released behavior
 - [License](LICENSE) — MIT

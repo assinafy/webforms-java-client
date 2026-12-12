@@ -13,6 +13,22 @@ public final class CreateDocumentFromTemplateOptions {
     public CreateDocumentFromTemplateOptions() {}
 
     private String name;
+    @JsonProperty("team_id")
+    private String teamId;
+
+    /**
+     * Returns the destination team.
+     * @return team identifier or null
+     */
+    public String getTeamId() { return teamId; }
+
+    /**
+     * Files the generated document under a team.
+     * @param value team identifier or null to omit it
+     * @return this options object
+     */
+    public CreateDocumentFromTemplateOptions setTeamId(String value) { teamId = value; return this; }
+
     private String message;
 
     @JsonProperty("expires_at")

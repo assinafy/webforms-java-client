@@ -2,6 +2,7 @@ package com.assinafy.sdk.resources;
 
 import com.assinafy.sdk.models.NotificationPolicy;
 import com.assinafy.sdk.models.AccountUsage;
+import com.assinafy.sdk.models.AccountIdentity;
 import com.assinafy.sdk.exceptions.ValidationException;
 import com.assinafy.sdk.models.AccountPayload;
 import com.assinafy.sdk.models.AccountTheme;
@@ -300,5 +301,43 @@ public final class AccountResource extends BaseResource {
      */
     public NotificationPolicy updateNotificationPolicy(NotificationPolicy policy) {
         return updateNotificationPolicy(policy, null);
+    }
+
+    /**
+     * {@code GET /accounts/{accountId}/customer}.
+     * @param accountId workspace override or null
+     * @return workspace identity, with null fields before setup
+     */
+    public AccountIdentity getIdentity(String accountId) {
+        return httpGet(accountPath(accountId) + "/customer", AccountIdentity.class);
+    }
+
+    /**
+     * {@code GET /accounts/{accountId}/customer} in the default workspace.
+     * @return workspace identity, with null fields before setup
+     */
+    public AccountIdentity getIdentity() {
+        return getIdentity(null);
+    }
+
+    /**
+     * {@code PUT /accounts/{accountId}/customer}.
+     * @param identity identity fields to save, omitting null values
+     * @param accountId workspace override or null
+     * @return saved identity
+     */
+    public AccountIdentity updateIdentity(AccountIdentity identity, String accountId) {
+        if (identity == null) throw new ValidationException("Account identity is required");
+        if (identity.email() != null) requireEmail(identity.email(), "Identity email");
+        return httpPut(accountPath(accountId) + "/customer", identity, AccountIdentity.class);
+    }
+
+    /**
+     * {@code PUT /accounts/{accountId}/customer} in the default workspace.
+     * @param identity identity fields to save, omitting null values
+     * @return saved identity
+     */
+    public AccountIdentity updateIdentity(AccountIdentity identity) {
+        return updateIdentity(identity, null);
     }
 }

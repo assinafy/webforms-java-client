@@ -709,7 +709,7 @@ class AssinafyClientTest {
             assertThat(server.takeRequest().getPath()).isEqualTo("/v1/documents/doc-1");
             RecordedRequest cleanup = server.takeRequest();
             assertThat(cleanup.getMethod()).isEqualTo("DELETE");
-            assertThat(cleanup.getPath()).isEqualTo("/v1/documents/doc-1");
+            assertThat(cleanup.getPath()).isEqualTo("/v1/documents/doc-1?unassigned_only=true");
             assertThat(server.getRequestCount()).isEqualTo(3);
         } finally {
             server.shutdown();
@@ -746,7 +746,7 @@ class AssinafyClientTest {
             assertThat(server.takeRequest().getPath()).isEqualTo("/v1/documents/doc-1/assignments");
             RecordedRequest documentCleanup = server.takeRequest();
             assertThat(documentCleanup.getMethod()).isEqualTo("DELETE");
-            assertThat(documentCleanup.getPath()).isEqualTo("/v1/documents/doc-1");
+            assertThat(documentCleanup.getPath()).isEqualTo("/v1/documents/doc-1?unassigned_only=true");
             assertThat(server.getRequestCount()).isEqualTo(5);
         } finally {
             server.shutdown();
@@ -780,7 +780,7 @@ class AssinafyClientTest {
             server.takeRequest();
             RecordedRequest cleanup = server.takeRequest();
             assertThat(cleanup.getMethod()).isEqualTo("DELETE");
-            assertThat(cleanup.getPath()).isEqualTo("/v1/documents/doc-1");
+            assertThat(cleanup.getPath()).isEqualTo("/v1/documents/doc-1?unassigned_only=true");
         } finally {
             server.shutdown();
         }
@@ -815,7 +815,7 @@ class AssinafyClientTest {
             for (int i = 0; i < 5; i++) server.takeRequest();
             RecordedRequest cleanup = server.takeRequest();
             assertThat(cleanup.getMethod()).isEqualTo("DELETE");
-            assertThat(cleanup.getPath()).isEqualTo("/v1/documents/doc-1");
+            assertThat(cleanup.getPath()).isEqualTo("/v1/documents/doc-1?unassigned_only=true");
         } finally {
             server.shutdown();
         }

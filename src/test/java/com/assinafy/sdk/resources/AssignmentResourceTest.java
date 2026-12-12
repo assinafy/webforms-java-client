@@ -422,10 +422,10 @@ class AssignmentResourceTest {
 
         resource.estimateCost("doc-1", new CreateAssignmentPayload().setSigners(List.of(
                 new SignerRef().setId("s1").setStep(2).setVerificationMethod("Email")
-                        .setNotificationMethods(List.of("Email", "Whatsapp")))));
+                        .setNotificationMethods(List.of("Email")))));
 
         assertThat(server.takeRequest().getBody().readUtf8()).isEqualTo("{\"method\":\"virtual\",\"signers\":["
-                + "{\"verification_method\":\"Email\",\"notification_methods\":[\"Email\",\"Whatsapp\"]}]}");
+                + "{\"verification_method\":\"Email\",\"notification_methods\":[\"Email\"]}]}");
     }
 
     @Test

@@ -17,8 +17,11 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import okhttp3.OkHttpClient;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Workspace envelopes: multiple documents with shared invitations and individual signatures. */
 public final class EnvelopeResource extends BaseResource {
@@ -296,6 +299,7 @@ public final class EnvelopeResource extends BaseResource {
      */
     public DocumentEnvelope addDocument(String envelopeId, EnvelopeDocumentPayload payload, String accountId) {
         validateDocument(payload);
+        validateCreditCeiling(payload.getMaxTotalCredits());
         return httpPost(path(envelopeId, accountId) + "/documents", payload, DocumentEnvelope.class);
     }
 
@@ -339,25 +343,48 @@ public final class EnvelopeResource extends BaseResource {
     private void validate(CreateEnvelopePayload payload) {
         if (payload == null) throw new ValidationException("Envelope payload is required");
         requireEnvelopeName(payload.getName());
+        validateCreditCeiling(payload.getMaxTotalCredits());
         if (payload.getSigners() == null || payload.getSigners().isEmpty() || payload.getSigners().size() > 20
                 || payload.getDocuments() == null || payload.getDocuments().isEmpty()
                 || payload.getDocuments().size() > 20) {
             throw new ValidationException("An envelope requires 1–20 signers and 1–20 documents");
         }
+        Map<String, SignerRef> signers = new HashMap<>();
         for (SignerRef signer : payload.getSigners()) {
             if (signer == null) throw new ValidationException("Envelope signer is required");
-            requireId(signer.getId(), "Signer ID");
+            if (signers.put(requireId(signer.getId(), "Signer ID"), signer) != null) {
+                throw new ValidationException("Envelope signer IDs must be distinct");
+            }
+            validateSignerMethods(signer.getVerificationMethod(), signer.getNotificationMethods(),
+                    signer.getEmbedded());
             if (signer.getStep() != null) throw new ValidationException("Envelope signers do not have steps");
             if (signer.getSignAs() != null) {
                 throw new ValidationException("sign_as applies to assignments, not envelope signers");
             }
         }
+        Set<String> assigned = new HashSet<>();
         for (EnvelopeDocumentPayload document : payload.getDocuments()) {
-            validateDocument(document);
+            String method = validateDocument(document);
+            for (String id : document.getSignerIds()) {
+                SignerRef signer = signers.get(id);
+                if (signer == null) throw new ValidationException("Document signer missing from envelope");
+                assigned.add(id);
+                if ("DigitalCertificate".equals(signer.getVerificationMethod())) {
+                    if (!"virtual".equals(method)) {
+                        throw AssignmentResource.digitalCertificateRequiresVirtualMethod(method);
+                    }
+                    if (document.getSignerIds().size() != 1) {
+                        throw new ValidationException("Certificate signers must sign each document alone");
+                    }
+                }
+            }
             if (document.getMaxTotalCredits() != null) {
                 throw new ValidationException("Set max_total_credits on the envelope; per-document ceilings apply "
                         + "only when adding a document");
             }
+        }
+        if (assigned.size() != signers.size()) {
+            throw new ValidationException("Every envelope signer must sign at least one document");
         }
     }
 
@@ -368,12 +395,18 @@ public final class EnvelopeResource extends BaseResource {
         }
     }
 
-    private void validateDocument(EnvelopeDocumentPayload payload) {
+    private String validateDocument(EnvelopeDocumentPayload payload) {
         if (payload == null) throw new ValidationException("Envelope document is required");
         requireId(payload.getId(), "Document ID");
         if (payload.getSignerIds() == null || payload.getSignerIds().isEmpty()) {
             throw new ValidationException("At least one document signer is required");
         }
-        for (String signer : payload.getSignerIds()) requireId(signer, "Signer ID");
+        Set<String> seen = new HashSet<>();
+        for (String signer : payload.getSignerIds()) {
+            if (!seen.add(requireId(signer, "Signer ID"))) {
+                throw new ValidationException("Document signer IDs must be distinct");
+            }
+        }
+        return assignmentMethod(payload.getMethod(), payload.getEntries());
     }
 }

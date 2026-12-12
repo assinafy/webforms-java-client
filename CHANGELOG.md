@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-12
+
+### Added
+- Manage teams, membership, visibility and access for existing credentials through `client.teams`.
+- File uploaded and template-generated documents under a team and read team IDs on documents and envelopes.
+- Read or update the workspace identity and read subscription type and features.
+- Select the signer's language with `signerSelf.setLanguage` and request localized API messages with
+  `AssinafyClientOptions.setAcceptLanguage`. User and signer responses expose `language`.
+
+### Fixed
+- `uploadAndRequestSignatures` limits failure cleanup to unassigned uploads, preserving a document when
+  assignment creation succeeds but its response is lost.
+- Assignment, template and envelope requests reject incompatible verification and notification methods
+  before sending. Envelope creation checks signer membership and certificate restrictions per document.
+  Envelope creation and document additions reject negative credit ceilings.
+
 ## [2.13.0] - 2026-12-08
 
 ### Added
