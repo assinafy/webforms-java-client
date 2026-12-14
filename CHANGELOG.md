@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-14
+
+### Added
+- Create and update choice fields with ordered options and menu or radio display. Read the options on
+  field definitions and assignment items.
+- Request tag usage and document, template and template-default counts on workspace and document tag routes.
+- Read the optional resource discriminator on teams and workspace identities. Existing constructors remain available.
+
+### Fixed
+- Create collect assignments from placed fields without repeating the signers. Estimates and scheduled
+  assignments still require explicit signers.
+- Submit a null value for an optional collect item with `AssignmentSignEntry`.
+
 ## [2.14.0] - 2026-12-12
 
 ### Added

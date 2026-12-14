@@ -18,6 +18,18 @@ public final class Tag {
     @JsonProperty("updated_at")
     private String updatedAt;
 
+    @JsonProperty("in_use")
+    private Boolean inUse;
+
+    @JsonProperty("documents_count")
+    private Integer documentsCount;
+
+    @JsonProperty("templates_count")
+    private Integer templatesCount;
+
+    @JsonProperty("default_for_templates_count")
+    private Integer defaultForTemplatesCount;
+
     /** Creates an empty tag model for JSON deserialization. */
     public Tag() {}
 
@@ -104,4 +116,28 @@ public final class Tag {
      * @param updatedAt wire {@code updated_at} timestamp
      */
     public void setUpdatedAt(String updatedAt) { this.updatedAt = updatedAt; }
+
+    /**
+     * Reads the {@code in_use} expansion.
+     * @return whether a document or template uses this tag, including template defaults, or null if omitted
+     */
+    public Boolean getInUse() { return inUse; }
+
+    /**
+     * Reads the {@code documents_count} expansion.
+     * @return number of documents carrying this tag, or null if omitted
+     */
+    public Integer getDocumentsCount() { return documentsCount; }
+
+    /**
+     * Reads the {@code templates_count} expansion.
+     * @return number of templates carrying this tag, or null if omitted
+     */
+    public Integer getTemplatesCount() { return templatesCount; }
+
+    /**
+     * Reads the {@code default_for_templates_count} expansion.
+     * @return number of templates applying this tag to generated documents, or null if omitted
+     */
+    public Integer getDefaultForTemplatesCount() { return defaultForTemplatesCount; }
 }

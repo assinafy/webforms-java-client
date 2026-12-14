@@ -417,7 +417,7 @@ class ExtendedOperationsTest {
     @Test
     void workspaceIdentityOnlySendsEditableFieldsAndOmitsNulls() throws Exception {
         String identity = """
-                {"id":"person","name":"Example","taxpayer_id":"sample","phone_number":"123",
+                {"resource":"customer","id":"person","name":"Example","taxpayer_id":"sample","phone_number":"123",
                  "email":"example@example.com","municipal_inscription":"123","state_inscription":"ISENTO",
                  "company":"Example Co","created_at":"2026-01-01","updated_at":"2026-01-02",
                  "address":{"line1":"First","line2":null,"house_number":"1","neighborhood":"Centre",
@@ -426,6 +426,7 @@ class ExtendedOperationsTest {
         ok(identity);
         var saved = client.accounts.getIdentity();
         request("GET", "/accounts/acc/customer");
+        assertThat(saved.resource()).isEqualTo("customer");
         assertThat(saved.id()).isEqualTo("person");
         assertThat(saved.updatedAt()).isEqualTo("2026-01-02");
         assertThat(saved.address().postalCode()).isEqualTo("12345");
@@ -448,7 +449,7 @@ class ExtendedOperationsTest {
     @Test
     void teamLifecyclePreservesExplicitNullAndAllThreeDeletionChoices() throws Exception {
         String team = """
-                {"id":"t","name":"Legal","visibility":"team","member_ids":["u"],
+                {"resource":"team","id":"t","name":"Legal","visibility":"team","member_ids":["u"],
                  "created_at":"2026-12-01","updated_at":"2026-12-02"}
                 """;
         String base = "/accounts/acc/teams";
@@ -457,6 +458,7 @@ class ExtendedOperationsTest {
         request("GET", "/accounts/other/teams");
         ok(team);
         var created = client.teams.create("Legal", null);
+        assertThat(created.resource()).isEqualTo("team");
         assertThat(created.updatedAt()).isEqualTo("2026-12-02");
         assertThat(body(request("POST", base))).isEqualTo(JSON.readTree("{\"name\":\"Legal\"}"));
         ok("[" + team + "]");

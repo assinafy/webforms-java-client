@@ -126,4 +126,25 @@ class TagResourceTest {
         assertThatThrownBy(() -> resource.delete(""))
                 .isInstanceOf(ValidationException.class);
     }
+
+    @Test
+    void tagUsagePreservesMissingFalseAndZeroAcrossReadsAndWrites() throws Exception {
+        var query = Map.of("expand", "in_use,documents_count,templates_count,default_for_templates_count");
+        var counts = Map.of("in_use", false, "documents_count", 0, "templates_count", 2,
+                "default_for_templates_count", 1);
+        server.enqueue(okJson(List.of(counts)));
+        var tag = resource.list(query).getData().getFirst();
+        assertThat(tag.getInUse()).isFalse();
+        assertThat(tag.getDocumentsCount()).isZero();
+        assertThat(tag.getTemplatesCount()).isEqualTo(2);
+        assertThat(tag.getDefaultForTemplatesCount()).isOne();
+        server.enqueue(okJson(counts));
+        resource.create(new CreateTagPayload("Tag"), query, null);
+        server.enqueue(okJson(Map.of("id", "t")));
+        assertThat(resource.update("t", new UpdateTagPayload().clearColor(), query, null).getInUse()).isNull();
+        for (String path : List.of("/accounts/acc/tags", "/accounts/acc/tags", "/accounts/acc/tags/t")) {
+            assertThat(server.takeRequest().getPath()).isEqualTo(path
+                    + "?expand=in_use%2Cdocuments_count%2Ctemplates_count%2Cdefault_for_templates_count");
+        }
+    }
 }

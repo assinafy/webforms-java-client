@@ -705,8 +705,20 @@ public final class DocumentResource extends BaseResource {
      * @return attached tags, never {@code null}
      */
     public List<Tag> listTags(String documentId, String accountId) {
+        return listTags(documentId, Map.of(), accountId);
+    }
+
+    /**
+     * {@code GET /accounts/{account_id}/documents/{document_id}/tags}.
+     *
+     * @param documentId required document identifier
+     * @param params optional comma-separated tag usage fields in {@code expand}
+     * @param accountId account override, or {@code null} for the client default
+     * @return attached tags, never {@code null}
+     */
+    public List<Tag> listTags(String documentId, Map<String, String> params, String accountId) {
         String docId = requireId(documentId, "Document ID");
-        return orEmpty(httpGet(accountPath(accountId) + "/documents/" + docId + "/tags",
+        return orEmpty(httpGet(accountPath(accountId) + "/documents/" + docId + "/tags", params,
                 new TypeReference<List<Tag>>() {}));
     }
 
@@ -725,15 +737,29 @@ public final class DocumentResource extends BaseResource {
      * {@code PUT /accounts/{account_id}/documents/{document_id}/tags}.
      *
      * @param documentId required document identifier
-     * @param tags replacement tag IDs; an empty list removes all tags
+     * @param tags replacement tag names; an empty list removes all tags
      * @param accountId account override, or {@code null} for the client default
      * @return attached tags after replacement
      */
     public List<Tag> replaceTags(String documentId, List<String> tags, String accountId) {
+        return replaceTags(documentId, tags, Map.of(), accountId);
+    }
+
+    /**
+     * {@code PUT /accounts/{account_id}/documents/{document_id}/tags}.
+     *
+     * @param documentId required document identifier
+     * @param tags replacement tag names; an empty list removes all tags
+     * @param params optional comma-separated tag usage fields in {@code expand}
+     * @param accountId account override, or {@code null} for the client default
+     * @return attached tags after replacement
+     */
+    public List<Tag> replaceTags(String documentId, List<String> tags,
+            Map<String, String> params, String accountId) {
         String docId = requireId(documentId, "Document ID");
         validateTags(tags, true);
         return orEmpty(httpPut(accountPath(accountId) + "/documents/" + docId + "/tags", Map.of("tags", tags),
-                new TypeReference<List<Tag>>() {}, Map.of()));
+                new TypeReference<List<Tag>>() {}, params));
     }
 
     /**
@@ -741,7 +767,7 @@ public final class DocumentResource extends BaseResource {
      * Returns attached tags after replacement in the default account.
      *
      * @param documentId required document identifier
-     * @param tags replacement tag IDs; an empty list removes all tags
+     * @param tags replacement tag names; an empty list removes all tags
      * @return attached tags after replacement in the default account
      */
     public List<Tag> replaceTags(String documentId, List<String> tags) {
@@ -752,15 +778,29 @@ public final class DocumentResource extends BaseResource {
      * {@code POST /accounts/{account_id}/documents/{document_id}/tags}.
      *
      * @param documentId required document identifier
-     * @param tags one or more tag IDs to append
+     * @param tags one or more tag names to append
      * @param accountId account override, or {@code null} for the client default
      * @return attached tags after append
      */
     public List<Tag> appendTags(String documentId, List<String> tags, String accountId) {
+        return appendTags(documentId, tags, Map.of(), accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{account_id}/documents/{document_id}/tags}.
+     *
+     * @param documentId required document identifier
+     * @param tags one or more tag names to append
+     * @param params optional comma-separated tag usage fields in {@code expand}
+     * @param accountId account override, or {@code null} for the client default
+     * @return attached tags after append
+     */
+    public List<Tag> appendTags(String documentId, List<String> tags,
+            Map<String, String> params, String accountId) {
         String docId = requireId(documentId, "Document ID");
         validateTags(tags, false);
         return orEmpty(httpPost(accountPath(accountId) + "/documents/" + docId + "/tags", Map.of("tags", tags),
-                new TypeReference<List<Tag>>() {}, Map.of()));
+                new TypeReference<List<Tag>>() {}, params));
     }
 
     /**
@@ -768,7 +808,7 @@ public final class DocumentResource extends BaseResource {
      * Returns attached tags after append in the default account.
      *
      * @param documentId required document identifier
-     * @param tags one or more tag IDs to append
+     * @param tags one or more tag names to append
      * @return attached tags after append in the default account
      */
     public List<Tag> appendTags(String documentId, List<String> tags) {
@@ -884,7 +924,7 @@ public final class DocumentResource extends BaseResource {
         }
         for (String tag : tags) {
             if (tag == null || tag.isBlank()) {
-                throw new ValidationException("Tag IDs cannot be blank");
+                throw new ValidationException("Tag names cannot be blank");
             }
         }
     }

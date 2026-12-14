@@ -16,6 +16,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @param address postal address
  * @param createdAt response-only creation time
  * @param updatedAt response-only modification time
+ * @param resource response discriminator when present
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AccountIdentity(
@@ -29,7 +30,29 @@ public record AccountIdentity(
         String company,
         Address address,
         @JsonProperty(value = "created_at", access = JsonProperty.Access.WRITE_ONLY) String createdAt,
-        @JsonProperty(value = "updated_at", access = JsonProperty.Access.WRITE_ONLY) String updatedAt) {
+        @JsonProperty(value = "updated_at", access = JsonProperty.Access.WRITE_ONLY) String updatedAt,
+        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String resource) {
+
+    /**
+     * Creates a workspace identity without a resource discriminator.
+     * @param id response-only identity identifier
+     * @param taxpayerId CPF or CNPJ
+     * @param name personal or trading name
+     * @param phoneNumber contact number
+     * @param email contact address
+     * @param municipalInscription municipal registration
+     * @param stateInscription state registration
+     * @param company legal company name
+     * @param address postal address
+     * @param createdAt response-only creation time
+     * @param updatedAt response-only modification time
+     */
+    public AccountIdentity(String id, String taxpayerId, String name, String phoneNumber, String email,
+            String municipalInscription, String stateInscription, String company, Address address,
+            String createdAt, String updatedAt) {
+        this(id, taxpayerId, name, phoneNumber, email, municipalInscription, stateInscription, company,
+                address, createdAt, updatedAt, null);
+    }
 
     /**
      * Identity address.

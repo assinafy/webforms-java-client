@@ -11,11 +11,27 @@ import java.util.List;
  * @param memberIds workspace members
  * @param createdAt ISO 8601 creation time
  * @param updatedAt ISO 8601 modification time
+ * @param resource response discriminator when present
  */
 public record Team(String id, String name, String visibility,
         @JsonProperty("member_ids") List<String> memberIds,
         @JsonProperty("created_at") String createdAt,
-        @JsonProperty("updated_at") String updatedAt) {
+        @JsonProperty("updated_at") String updatedAt,
+        String resource) {
+
+    /**
+     * Creates a team without a resource discriminator.
+     * @param id team identifier
+     * @param name display name
+     * @param visibility team or sender
+     * @param memberIds workspace members
+     * @param createdAt ISO 8601 creation time
+     * @param updatedAt ISO 8601 modification time
+     */
+    public Team(String id, String name, String visibility, List<String> memberIds, String createdAt,
+            String updatedAt) {
+        this(id, name, visibility, memberIds, createdAt, updatedAt, null);
+    }
 
     /**
      * Result of moving a team's contents.

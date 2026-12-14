@@ -4,12 +4,17 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.util.List;
+
 /** Partial field update; omitted properties remain unchanged. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class UpdateFieldPayload {
 
     private String type;
     private String name;
+    private List<String> choices;
+    private String display;
+    private boolean displaySet;
     private String regex;
     private boolean regexSet;
 
@@ -115,4 +120,41 @@ public final class UpdateFieldPayload {
      * @return this payload
      */
     public UpdateFieldPayload setActive(Boolean active) { this.active = active; return this; }
+
+    /**
+     * Returns the options for a choice field.
+     * @return exact option texts in display order, or null
+     */
+    public List<String> getChoices() { return choices; }
+
+    /**
+     * Returns the presentation of a choice field.
+     * @return menu, radio or null
+     */
+    public String getDisplay() { return display; }
+
+    /**
+     * Sets the options for a choice field.
+     * @param choices two to twenty distinct plain text options
+     * @return this payload
+     */
+    public UpdateFieldPayload setChoices(List<String> choices) { this.choices = choices; return this; }
+
+    /**
+     * Sets the presentation of a choice field.
+     * @param display menu or radio, or null for the default menu
+     * @return this payload
+     */
+    public UpdateFieldPayload setDisplay(String display) {
+        this.display = display;
+        displaySet = true;
+        return this;
+    }
+
+    /**
+     * Distinguishes resetting the display to menu from leaving it unchanged.
+     * @return whether setDisplay was called
+     */
+    @JsonIgnore
+    public boolean isDisplaySet() { return displaySet; }
 }

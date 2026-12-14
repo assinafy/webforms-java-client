@@ -589,10 +589,10 @@ be in `pending_signature`.
 
 ```java
 List<Tag> tags = client.documents.listTags(doc.getId());                       // GET .../{id}/tags
-client.documents.appendTags(doc.getId(), List.of(urgentTagId));                // POST .../{id}/tags
-client.documents.replaceTags(doc.getId(), List.of(contractTagId, quarterTagId));// PUT  .../{id}/tags
+client.documents.appendTags(doc.getId(), List.of("Urgent"));                // POST .../{id}/tags
+client.documents.replaceTags(doc.getId(), List.of("Contracts", "Q1"));// PUT  .../{id}/tags
 boolean detached = client.documents.detachTag(doc.getId(), tagId);             // {"detached":true}
-// append/replace request body: { "tags": ["<tag-id>"] }; response data: [ { "id": "...", "name": "Urgent" } ]
+// append/replace request body: { "tags": ["Urgent"] }; response data: [ { "id": "...", "name": "Urgent" } ]
 ```
 
 ### Signing progress (client-side helpers)
@@ -884,7 +884,7 @@ CostEstimate certificateCost = client.assignments.estimateCost(doc.getId(),
             .setStep(1))));
 ```
 
-The digital-certificate signature costs 0.5 credits per signer in addition to any notification cost. Valid
+The digital-certificate signature costs 0.45 credits per signer in addition to any notification cost. Valid
 artifact names are `original`, `certificated`, `certificate-page`, `pades`, and `bundle`.
 After creating the assignment and completing certificate signing, download the qualified artifact with
 `client.documents.download(doc.getId(), "pades")`; an estimate alone does not create that artifact.
@@ -1196,6 +1196,27 @@ Tag updated = client.tags.update(created.getId(),                           // P
 boolean deleted = client.tags.delete(updated.getId(), true);                 // {"deleted":true}
 ```
 
+Request only the usage fields needed. Pass null for the configured workspace when using these overloads.
+
+```java
+var usage = Map.of("expand", "in_use,documents_count,templates_count,default_for_templates_count");
+Tag label = client.tags.create(new CreateTagPayload("Renewals"), usage, null);
+List<Tag> attached = client.documents.appendTags(doc.getId(), List.of(label.getName()), usage, null);
+List<Tag> current = client.documents.listTags(doc.getId(), usage, null);
+Tag renamed = client.tags.update(label.getId(), new UpdateTagPayload().setName("Renewed"), usage, null);
+```
+
+The create body is `{"name":"Renewals"}`. Update sends `{"name":"Renewed"}`. An expanded tag has this
+shape in `data` or as a list item. The `resource` field can be absent on list items.
+
+```json
+{
+  "resource":"tag","id":"tag-id","name":"Renewed","color":null,
+  "created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:01:00Z",
+  "in_use":true,"documents_count":1,"templates_count":0,"default_for_templates_count":0
+}
+```
+
 ## Field Definitions
 
 ```java
@@ -1233,6 +1254,50 @@ List<FieldValidationResult> results = client.fields.validateMultipleAsWorkspace(
 // Request: [ { "field_id": "<id>", "value": "ABC-123" } ]
 // Response data: [ { "field_id": "<id>", "type": "text", "success": true, "error_message": "" } ]
 client.fields.delete(field.getId()); // DELETE only after validation is complete
+```
+
+Create a pick-one field and a required checkbox, then validate the exact values before signing.
+
+```java
+FieldDefinition period = client.fields.create(new CreateFieldPayload("choice", "Billing")
+    .setChoices(List.of("Monthly", "Yearly")).setDisplay("radio"));
+FieldDefinition consent = client.fields.create(new CreateFieldPayload("checkbox", "Accepted").setRequired(true));
+var values = client.fields.validateMultipleAsWorkspace(List.of(
+    new FieldValidationPayload(period.getId(), "Monthly"), new FieldValidationPayload(consent.getId(), true)));
+client.fields.update(period.getId(), new UpdateFieldPayload().setDisplay(null)); // {"display":null}
+```
+
+The two create requests send `{"type":"choice","name":"Billing","choices":["Monthly","Yearly"],"display":"radio"}`
+and `{"type":"checkbox","name":"Accepted","is_required":true}`. Their respective `data` objects are shown below.
+The update returns the choice definition with `"display":"menu"`.
+
+```json
+[
+  {"resource":"field_definition","id":"period","name":"Billing","type":"choice",
+   "choices":["Monthly","Yearly"],"display":"radio","regex":null,"is_pre_defined":false,
+   "is_active":true,"is_required":true,"is_standard":false,"is_read_only":false,"is_visible":true},
+  {"resource":"field_definition","id":"accepted","name":"Accepted","type":"checkbox","regex":null,
+   "is_pre_defined":false,"is_active":true,"is_required":true,"is_standard":false,
+   "is_read_only":false,"is_visible":true}
+]
+```
+
+For immediate collect creation, the placed fields can identify the signers. Supply explicit signers for
+estimates and scheduling. Use the actual assignment item IDs and the signer's selected values. Submit only
+after verification, image upload and explicit consent. The signing request body is a JSON array with
+camelCase keys. The SDK checks the success envelope and returns void.
+
+```java
+client.assignments.sign(documentId, assignmentId, signerAccessCode, List.of(
+    new AssignmentSignEntry(periodItemId, period.getId(), pageId, selectedOption),
+    Map.of("itemId", consentItemId, "fieldId", consent.getId(), "pageId", pageId, "value", checked)));
+```
+
+```json
+[
+  {"itemId":"item-a","fieldId":"period","pageId":"page-id","value":"Monthly"},
+  {"itemId":"item-b","fieldId":"accepted","pageId":"page-id","value":true}
+]
 ```
 
 ## Templates
@@ -1709,7 +1774,7 @@ Assignment schedule request and response (`send_at` uses a future date chosen by
 }
 ```
 
-Cancellation and immediate send each send `{}` and return the same full model: status becomes `cancelled`
+Cancellation and immediate send use an empty body and return the same full model: status becomes `cancelled`
 or `sent`, respectively; successful send fills `assignment_id` or `envelope_id` and `processed_at`.
 A refused immediate send preserves `pending`; cancelled, processing, sent and failed jobs return 409.
 List returns the same objects in `data: [...]`, with `X-Pagination-*` headers. Capacities returns
@@ -1740,7 +1805,7 @@ ResendCostEstimate reminder = client.envelopes.estimateResendCost(envelopeSent.e
 ```
 
 The schedule response uses `type: "envelope"` and the envelope's `document_ids`; a successful send fills
-`envelope_id`. Scheduling does not read `Idempotency-Key`. Reminder estimates send `{}` and use the
+`envelope_id`. Scheduling does not read `Idempotency-Key`. Reminder estimates use an empty body and use the
 [resend estimate payload](API_REFERENCE.md#response-payload-catalog), sending no notification.
 
 Watchers need API-key/user-session authentication and existing email contacts. Configure them before the

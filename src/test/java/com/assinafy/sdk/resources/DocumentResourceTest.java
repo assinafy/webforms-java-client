@@ -918,4 +918,19 @@ class DocumentResourceTest {
 
         assertThat(server.takeRequest().getPath()).contains("per-page=5");
     }
+
+    @Test
+    void documentTagExpansionUsesOnlyTheQuery() throws Exception {
+        var params = Map.of("expand", "in_use");
+        for (int i = 0; i < 3; i++) server.enqueue(okJson(List.of(Map.of("in_use", true))));
+        assertThat(resource.listTags("d", params, "other").getFirst().getInUse()).isTrue();
+        resource.appendTags("d", List.of("Urgent"), params, "other");
+        resource.replaceTags("d", List.of("Urgent"), params, "other");
+        for (String method : List.of("GET", "POST", "PUT")) {
+            var req = server.takeRequest();
+            assertThat(req.getMethod()).isEqualTo(method);
+            assertThat(req.getPath()).isEqualTo("/accounts/other/documents/d/tags?expand=in_use");
+            assertThat(req.getBody().readUtf8()).isEqualTo(method.equals("GET") ? "" : "{\"tags\":[\"Urgent\"]}");
+        }
+    }
 }

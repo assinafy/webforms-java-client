@@ -3,12 +3,16 @@ package com.assinafy.sdk.models;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.util.List;
+
 /** Request body for creating a reusable account field definition. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class CreateFieldPayload {
 
     private final String type;
     private final String name;
+    private List<String> choices;
+    private String display;
     private String regex;
 
     @JsonProperty("is_required")
@@ -86,4 +90,33 @@ public final class CreateFieldPayload {
      * @return this payload
      */
     public CreateFieldPayload setActive(Boolean active) { this.active = active; return this; }
+
+    /**
+     * Returns the options for a choice field.
+     * @return exact option texts in display order, or null
+     */
+    public List<String> getChoices() { return choices; }
+
+    /**
+     * Returns the presentation of a choice field.
+     * @return menu, radio or null
+     */
+    public String getDisplay() { return display; }
+
+    /**
+     * Sets the options for a choice field.
+     * @param choices two to twenty distinct plain text options
+     * @return this payload
+     */
+    public CreateFieldPayload setChoices(List<String> choices) { this.choices = choices; return this; }
+
+    /**
+     * Sets the presentation of a choice field.
+     * @param display menu or radio, or null for the default menu
+     * @return this payload
+     */
+    public CreateFieldPayload setDisplay(String display) {
+        this.display = display;
+        return this;
+    }
 }

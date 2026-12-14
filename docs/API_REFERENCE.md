@@ -137,7 +137,7 @@ null to clear a value.
 | Account logo upload | `multipart/form-data` with binary image `file*` |
 | Document upload | `multipart/form-data` with `file*`: a PDF, or a `.doc`, `.docx` or `.odt` file converted to PDF; at most 25 MB and 2,000 pages |
 | Document rename | `{ "name": string* }`, maximum 255 characters |
-| Document tag replace/append | `{ "tags": [tagId, ...] }` |
+| Document tag replace/append | `{ "tags": [tagName, ...] }` |
 | `DocumentContractInput` | Non-empty partial contract terms or amendment link; properties and null semantics are listed under [Tracked contracts](#tracked-contracts) |
 | `ContractRenewalPayload` | Any of `end_date`, `value`, `term`, `updated_at`; `term` is required unless an explicit later `end_date` is sent |
 | `ContractTerminationPayload` | Optional `reason` (maximum 500 characters) and `updated_at` write precondition |
@@ -146,15 +146,15 @@ null to clear a value.
 | `UpdateSignerPayload` | Any non-empty subset of `full_name`, `email`, `whatsapp_phone_number`, `government_id` (CPF/CNPJ); an empty contact/identifier value clears it, while `null` omits it |
 | Assignment expiration | `{ "expires_at": ISO-8601 date-time\|null* }`; `clearExpiration` sends `null` to remove the expiration |
 | Assignment decline | `{ "decline_reason": string* }`, at most 2000 characters |
-| `AssignmentSignEntry[]` | `[{ "itemId": string*, "fieldId": string*, "pageId": string*, "value": string* }, ...]` |
+| `AssignmentSignEntry[]` | `[{ "itemId": string*, "fieldId": string*, "pageId": string*, "value": string or null }, ...]`. With `sign`, numbers and booleans are also supported |
 | Multi-sign | `{ "document_ids": [string, ...]* }` |
 | Multi-decline | `{ "document_ids": [string, ...]*, "decline_reason": string* }`, reason at most 2000 characters |
 | Signer verification (Email or Whatsapp) | `{ "verification-code": string* }` |
 | Biometric session start | `{ "consent": true* }`; explicit signer consent is required |
 | Biometric review decision | `{ "decision": "Approved"\|"Rejected"*, "note": string\|null? }`; note at most 2000 characters |
 | `ConfirmSignerDataPayload` | `email?`, `whatsapp_phone_number?`, `has_accepted_terms?`; the API ignores the deprecated `full_name`/`government_id` setters (update the contact with `signers.update`) |
-| `CreateFieldPayload` | `{ "type": string*, "name": string*, "regex": string\|null?, "is_required": boolean? }` |
-| `UpdateFieldPayload` | Any of `name`, `regex`, `is_active`; `clearRegex()` explicitly sends `"regex": null` |
+| `CreateFieldPayload` | `{ "type": string*, "name": string*, "choices": string[]?, "display": "menu" or "radio"?, "regex": string\|null?, "is_required": boolean?, "is_active": boolean? }` |
+| `UpdateFieldPayload` | Any of `type`, `name`, `choices`, `display`, `regex`, `is_required`, `is_active`. Use `clearRegex()` or `setDisplay(null)` for explicit nulls |
 | Single field validation | `{ "value": any* }` |
 | `FieldValidationPayload[]` | `[{ "field_id": string*, "value": any* }, ...]` |
 | `CreateTagPayload` | `{ "name": string*, "color": six-digit-hex\|null? }`; name is at most 64 characters |
@@ -168,16 +168,25 @@ On signer updates, `full_name` cannot be cleared. Changing or clearing an email/
 verified on an in-flight document returns HTTP 400; changing an unverified channel rotates its pending access
 and verification codes, so resend the invitation.
 
-Document tag requests carry tag IDs; the SDK forwards the supplied strings without rewriting them. The SDK also
-exposes environment-specific request forms in [SDK extensions](#sdk-extensions).
+Append and replace document tags by name. An unknown string creates a tag, even when it looks like an ID.
+Use IDs to filter documents and detach individual tags. To request usage, pass a query map followed by
+the account ID or null. All routes returning tags accept `expand` with comma-separated
+`in_use`, `documents_count`, `templates_count` and `default_for_templates_count`. An unrequested field is
+null. In a workspace with teams, reading document counts or usage and deleting a tag require visibility
+across all teams. Forced deletion removes associations with documents and templates.
 
-`CreateFieldPayload.setActive` and `UpdateFieldPayload.setType` / `setRequired` are SDK extensions. They are not
-properties of the documented field-create and field-update schemas.
+A `choice` field requires 2–20 distinct options, each 1–100 Windows-1252 characters without surrounding
+spaces, controls, angle brackets or HTML entities. Use `menu` (default) or `radio`. Updating the options
+affects future assignments. Existing items retain the choices offered at creation and use the current
+display setting. Omitting `display` on update leaves it unchanged. Explicit null resets it to `menu`.
+A required `checkbox` must be true. See [field examples](EXAMPLES.md#field-definitions).
 
 ### Assignment create and estimate
 
-`CreateAssignmentPayload` produces this body. The SDK defaults an omitted `method` to `virtual`; at least one
-signer is required for create, and `entries` is required for a `collect` assignment.
+`CreateAssignmentPayload` produces this body. The SDK defaults an omitted `method` to `virtual`; virtual
+assignments require at least one signer. A `collect` assignment takes its signers from the fields in
+`entries`. For immediate creation, omit `signers` to use the default methods. If supplied, each signer
+must be unique and own a field. Estimates and scheduled sends require explicit signers.
 
 Use `setSigners(List<SignerRef>)` when setting verification, notification, capacity, embedding, or step. `setSignerStrings(...)` and
 `setSignerIds(...)` convert IDs to plain signer references; the most recently used signer setter wins.
@@ -393,8 +402,9 @@ to remain empty. `AssignmentResource.signEntries` sends the following array dire
 ]
 ```
 
-Use `signEntries(..., List.of(new AssignmentSignEntry(itemId, fieldId, pageId, value)))`; the untyped
-`sign(..., List<?>)` overload remains available for raw maps.
+Use `AssignmentSignEntry` for text, an exact choice or a null optional value. For mixed forms use
+`assignments.sign` with a list of entries and maps. A checkbox takes a JSON boolean and a number field
+also accepts a JSON number. Signature and initial fields use stored images. The server fills the signing date.
 
 ### Document from template
 
@@ -552,7 +562,7 @@ keys are:
 | Fields list | `include_inactive`, `include_standard` |
 | Signers list | `search`, pagination |
 | Templates list | `search`, pagination |
-| Tags list | `search` |
+| Tags | `search` on the workspace list. Use `expand` for usage and counts on any tag response |
 | Signer documents | `envelope_id`, pagination, plus `search` on the search route |
 | Workspace document | `expand=envelope_id,envelope` |
 | Current signer document | `expand=envelope` |
@@ -606,10 +616,10 @@ Properties marked nullable or contextual may be null or absent. Date/time string
 | `DocumentContract` | `resource`, `document_id`, `status`, `counterparty_name?`, `counterparty_taxpayer_id?`, `value?`, `currency?`, `start_date?`, `end_date?`, `auto_renew`, `renewal_term_months?`, `notice_period_days?`, `term`, `owner_id?`, `metadata?`, `external_references[]`, `document?` (with `expand=document`), `amendments[]` (single/related reads), `created_at`, `updated_at` |
 | `DocumentContractAmendment` | `resource`, `document_id`, `document_name`, `parent_document_id`, `relation_type`, `number?`, `status`, `document_status`, `apply_error?`, `currency?`, `terms?`, `changes?` (each field as `{from,to}`), `applied_at?`, `created_at`, `updated_at` |
 | `ContractExternalReference` | `system`, `id` |
-| `FieldDefinition` | `resource`, `id`, `name`, `type`, `regex?`, `is_pre_defined`, `is_active`, `is_required`, `is_standard`, `is_read_only`, `is_visible` |
+| `FieldDefinition` | `resource?`, `id`, `name`, `type`, `choices[]?`, `display?`, `regex?`, `is_pre_defined`, `is_active`, `is_required`, `is_standard`, `is_read_only`, `is_visible` |
 | `FieldTypeInfo` | `type`, `name` |
 | `FieldValidationResult` | Single: `type`, `success`, `error_message`; multiple also includes `field_id` |
-| `Tag` | `resource`, `id`, `name`, `color?`, `created_at`, `updated_at` |
+| `Tag` | `resource?`, `id`, `name`, `color?`, `created_at`, `updated_at`, `in_use?` (boolean), `documents_count?`, `templates_count?`, `default_for_templates_count?` (integers) |
 | `TemplateDetails` / Template | `resource`, `id`, `name`, `document_name?`, `message?`, `status`, `pages[]`, `roles[]`, `tags[]`, `default_document_tags[]`, `created_at`, `updated_at`; SDK also reads contextual `account_id` |
 | `TemplateListItem` | `resource`, `id`, `account_id?`, `name`, `document_name?`, `message?`, `status`, `pages[]`, `roles[]`, `tags[]`, `default_document_tags[]`, `created_at`, `updated_at` |
 | `SendTokenResult` | `document` (`resource`, `id`, `name`, `page_count`, `created_by`), `channel`, `recipient` |
@@ -658,15 +668,15 @@ documented error codes; the platform may additionally return global transport st
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **GET** `/accounts` | `accounts.list()` | — | `List<WorkspaceAccount>` | 200, 401, 500 |
+| **GET** `/accounts` | `accounts.list()` | — | `List<WorkspaceAccount>` | 200, 401, 403, 500 |
 | **POST** `/accounts` | `accounts.create(payload)` | `AccountPayload` | `WorkspaceAccount` | 200, 400, 401, 403, 500 |
-| **GET** `/accounts/{accountId}` | `accounts.get([params,] accountId)` or `get()` | Optional `expand=signing_features` | `WorkspaceAccount` | 200, 401, 404, 500 |
-| **PUT** `/accounts/{accountId}` | `accounts.update(payload[, accountId])` | `AccountPayload` | `WorkspaceAccount` | 200, 400, 401, 500 |
+| **GET** `/accounts/{accountId}` | `accounts.get([params,] accountId)` or `get()` | Optional `expand=signing_features` | `WorkspaceAccount` | 200, 401, 403, 404, 500 |
+| **PUT** `/accounts/{accountId}` | `accounts.update(payload[, accountId])` | `AccountPayload` | `WorkspaceAccount` | 200, 400, 401, 403, 500 |
 | **DELETE** `/accounts/{accountId}` | `accounts.delete(force[, accountId])` | Account delete | `void` | 200, 400, 401, 403, 404, 500 |
-| **GET** `/accounts/{accountId}/theme` | `accounts.getTheme([accountId])` | — | `AccountTheme` | 200, 401, 500 |
-| **GET** `/accounts/{accountId}/logo` | `accounts.downloadLogo([accountId])` | — | Raw `byte[]` | 200, 401, 404, 500 |
-| **POST** `/accounts/{accountId}/logo` | `accounts.uploadLogo(bytes, fileName[, accountId])` | Multipart `file` | `void` | 200, 400, 401, 500 |
-| **DELETE** `/accounts/{accountId}/logo` | `accounts.deleteLogo([accountId])` | — | `void` | 200, 401, 500 |
+| **GET** `/accounts/{accountId}/theme` | `accounts.getTheme([accountId])` | — | `AccountTheme` | 200, 401, 403, 500 |
+| **GET** `/accounts/{accountId}/logo` | `accounts.downloadLogo([accountId])` | — | Raw `byte[]` | 200, 401, 403, 404, 500 |
+| **POST** `/accounts/{accountId}/logo` | `accounts.uploadLogo(bytes, fileName[, accountId])` | Multipart `file` | `void` | 200, 400, 401, 403, 500 |
+| **DELETE** `/accounts/{accountId}/logo` | `accounts.deleteLogo([accountId])` | — | `void` | 200, 401, 403, 500 |
 | **GET** `/accounts/{accountId}/stats` | `accounts.stats([params][, accountId])` | Stats query | `List<DocumentStatsRow>` | 200, 400, 401, 403, 500 |
 
 ### Assignments — 10 operations
@@ -676,10 +686,10 @@ documented error codes; the platform may additionally return global transport st
 | **GET** `/assignments` | `assignments.list([params][, accountId])` | Pagination + `accountId` | `PaginatedResult<Assignment>` | 200, 400, 401, 403, 404, 500 |
 | **POST** `/documents/{documentId}/assignments` | `assignments.create(documentId, payload)` | Assignment create | `Assignment` | 200, 400, 401, 403, 404, 409, 429, 500, 503 |
 | **POST** `/documents/{documentId}/assignments/estimate-cost` | `assignments.estimateCost(documentId, payload)` | Assignment estimate | `CostEstimate` | 200, 400, 401, 403, 404, 500 |
-| **PUT** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` | `assignments.resendNotification(documentId, assignmentId, signerId)` | — | `ResendResult` | 200, 400, 401, 403, 404, 500 |
-| **POST** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | `assignments.estimateResendCost(documentId, assignmentId, signerId)` | — | `ResendCostEstimate` | 200, 401, 404, 500 |
-| **PUT** `/documents/{documentId}/assignments/{assignmentId}/reset-expiration` | `assignments.resetExpiration(documentId, assignmentId, expiresAt)` | Assignment expiration | `Assignment` | 200, 400, 401, 404, 500 |
-| **GET** `/documents/{documentId}/assignments/{assignmentId}/whatsapp-notifications` | `assignments.whatsappNotifications(documentId, assignmentId)` | — | `List<WhatsappNotification>` | 200, 401, 404, 500 |
+| **PUT** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` | `assignments.resendNotification(documentId, assignmentId, signerId)` | — | `ResendResult` | 200, 400, 401, 403, 404, 429, 500, 503 |
+| **POST** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | `assignments.estimateResendCost(documentId, assignmentId, signerId)` | — | `ResendCostEstimate` | 200, 401, 403, 404, 500 |
+| **PUT** `/documents/{documentId}/assignments/{assignmentId}/reset-expiration` | `assignments.resetExpiration(documentId, assignmentId, expiresAt)` | Assignment expiration | `Assignment` | 200, 400, 401, 403, 404, 500, 503 |
+| **GET** `/documents/{documentId}/assignments/{assignmentId}/whatsapp-notifications` | `assignments.whatsappNotifications(documentId, assignmentId)` | — | `List<WhatsappNotification>` | 200, 401, 403, 404, 500 |
 | **GET** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification` | `assignments.getIdentityVerification(documentId, assignmentId, signerId)` | — | `SignerIdentityReview` | 200, 401, 403, 404, 500 |
 | **GET** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name}` | `assignments.downloadIdentityVerificationImage(documentId, assignmentId, signerId, name)` | Evidence image name | Raw `byte[]` | 200, 401, 403, 404, 500 |
 | **POST** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/review` | `assignments.reviewIdentityVerification(documentId, assignmentId, signerId, decision, note)` | Biometric review decision | `SignerIdentityReview` | 200, 400, 401, 403, 404, 500 |
@@ -688,10 +698,10 @@ documented error codes; the platform may additionally return global transport st
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **GET** `/accounts/{accountId}/contracts` | `contracts.list([params][, accountId])` | Contract-list query | `PaginatedResult<DocumentContract>` | 200, 400, 401, 500 |
-| **GET** `/accounts/{accountId}/documents/{documentId}/contract` | `contracts.get(documentId[, accountId])` | — | `DocumentContractResult` (`DocumentContract` or `DocumentContractAmendment`) | 200, 401, 404, 500 |
+| **GET** `/accounts/{accountId}/contracts` | `contracts.list([params][, accountId])` | Contract-list query | `PaginatedResult<DocumentContract>` | 200, 400, 401, 403, 500 |
+| **GET** `/accounts/{accountId}/documents/{documentId}/contract` | `contracts.get(documentId[, accountId])` | — | `DocumentContractResult` (`DocumentContract` or `DocumentContractAmendment`) | 200, 401, 403, 404, 500 |
 | **PUT** `/accounts/{accountId}/documents/{documentId}/contract` | `contracts.set(documentId, input[, accountId])` | `DocumentContractInput` | `DocumentContractResult` | 200, 400, 401, 403, 404, 409, 500 |
-| **GET** `/accounts/{accountId}/documents/{documentId}/contract/related` | `contracts.related(documentId[, accountId])` | — | Root `DocumentContract` with `amendments[]` | 200, 401, 404, 500 |
+| **GET** `/accounts/{accountId}/documents/{documentId}/contract/related` | `contracts.related(documentId[, accountId])` | — | Root `DocumentContract` with `amendments[]` | 200, 401, 403, 404, 500 |
 | **POST** `/accounts/{accountId}/documents/{documentId}/contract/renew` | `contracts.renew(documentId[, payload][, accountId])` | Optional `ContractRenewalPayload` | `DocumentContract` | 200, 400, 401, 403, 404, 409, 500 |
 | **POST** `/accounts/{accountId}/documents/{documentId}/contract/terminate` | `contracts.terminate(documentId[, payload][, accountId])` | Optional `ContractTerminationPayload` | `DocumentContract` | 200, 400, 401, 403, 404, 409, 500 |
 
@@ -700,22 +710,22 @@ documented error codes; the platform may additionally return global transport st
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
 | **GET** `/accounts/{accountId}/documents` | `documents.list([params][, accountId])` | Document-list query | `PaginatedResult<DocumentListItem>` | 200, 400, 401, 403, 404, 500 |
-| **POST** `/accounts/{accountId}/documents` | `documents.upload(file[, accountId])` / `upload(bytes, fileName[, accountId])`. For team filing, pass `teamId, accountId` as the last two arguments | Multipart `file` (PDF, DOC, DOCX or ODT) and optional `team_id` | `DocumentDetails` | 200, 400, 401, 500 |
+| **POST** `/accounts/{accountId}/documents` | `documents.upload(file[, accountId])` / `upload(bytes, fileName[, accountId])`. For team filing, pass `teamId, accountId` as the last two arguments | Multipart `file` (PDF, DOC, DOCX or ODT) and optional `team_id` | `DocumentDetails` | 200, 400, 401, 403, 500 |
 | **GET** `/accounts/{accountId}/documents/search` | `documents.search(params[, accountId])` | Document-search query | `PaginatedResult<DocumentListItem>` | 200, 400, 401, 403, 404, 500 |
-| **GET** `/documents/statuses` | `documents.statuses()` | — | `List<DocumentStatus>` | 200, 401, 500 |
+| **GET** `/documents/statuses` | `documents.statuses()` | — | `List<DocumentStatus>` | 200, 401, 403, 500 |
 | **GET** `/documents/{documentId}` | `documents.details(documentId[, params])` / `get(documentId)` | Optional `expand=envelope_id,envelope` | `DocumentDetails` | 200, 400, 401, 403, 404, 410, 500 |
 | **DELETE** `/documents/{documentId}` | `documents.delete(documentId[, unassignedOnly])` | Optional `unassigned_only=true\|false` | `void` | 200, 400, 401, 403, 404, 409, 500 |
-| **PUT** `/documents/{documentId}/cancel` | `documents.cancel(documentId)` | — | `DocumentDetails` (status `rejected_by_user`) | 200, 400, 401, 403, 404, 409 (`EnvelopeOpen`, `DocumentClosed`), 500 |
-| **PATCH** `/documents/{documentId}` | `documents.rename(documentId, name)` | Document rename | `DocumentDetails` | 200, 400, 401, 404, 500 |
+| **PUT** `/documents/{documentId}/cancel` | `documents.cancel(documentId)` | — | `DocumentDetails` (status `rejected_by_user`) | 200, 400, 401, 403, 404, 409, 500 |
+| **PATCH** `/documents/{documentId}` | `documents.rename(documentId, name)` | Document rename | `DocumentDetails` | 200, 400, 401, 403, 404, 500 |
 | **GET** `/documents/{documentId}/download/{artifactName}` | `documents.download(documentId[, artifactName])` | Artifact path value | Raw `byte[]` | 200, 400, 401, 403, 404, 410, 500 |
 | **GET** `/documents/{documentSignatureHash}/verify` | `documents.verify(hash)` | — | `DocumentVerification` | 200, 500 |
 | **GET** `/documents/{documentId}/activities` | `documents.activities(documentId[, sort])` (first page); `documents.activitiesPage(documentId, params)` | Optional `sort=id\|-id`, `page`, `per-page` (max 50) | `List<DocumentActivity>` / `PaginatedResult<DocumentActivity>` | 200, 401, 403, 404, 500 |
 | **GET** `/documents/{documentId}/thumbnail` | `documents.thumbnail(documentId[, artifact])` | Optional `artifact=certificated` | Raw `byte[]` | 200, 304, 400, 401, 403, 404, 410, 500, 503 |
 | **GET** `/documents/{documentId}/pages/{pageId}/download` | `documents.downloadPage(documentId, pageId[, artifact])` | Optional `artifact=certificated` | Raw `byte[]` | 200, 304, 400, 401, 403, 404, 410, 500, 503 |
-| **GET** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.listTags(documentId[, accountId])` | — | `List<Tag>` | 200, 401, 404, 500 |
-| **PUT** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.replaceTags(documentId, tags[, accountId])` | Document tags | `List<Tag>` | 200, 401, 404, 500 |
-| **POST** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.appendTags(documentId, tags[, accountId])` | Document tags | `List<Tag>` | 200, 401, 404, 500 |
-| **DELETE** `/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | `documents.detachTag(documentId, tagId[, accountId])` | — | `boolean` (`detached`) | 200, 401, 404, 500 |
+| **GET** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.listTags(documentId[, params][, accountId])` | Optional `expand` | `List<Tag>` | 200, 401, 403, 404, 500 |
+| **PUT** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.replaceTags(documentId, tags[, params][, accountId])` | Tag names and optional `expand` | `List<Tag>` | 200, 401, 403, 404, 500 |
+| **POST** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.appendTags(documentId, tags[, params][, accountId])` | Tag names and optional `expand` | `List<Tag>` | 200, 401, 403, 404, 500 |
+| **DELETE** `/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | `documents.detachTag(documentId, tagId[, accountId])` | — | `boolean` (`detached`) | 200, 401, 403, 404, 500 |
 | **POST** `/accounts/{accountId}/templates/{templateId}/documents` | `documents.createFromTemplate(templateId, signers[, options][, accountId])` | Document from template | `DocumentDetails` | 200, 400, 401, 403, 404, 409, 500 |
 | **POST** `/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | `documents.estimateCostFromTemplate(templateId, signers[, accountId])` | Template estimate | `CostEstimate` | 200, 400, 401, 403, 404, 500 |
 
@@ -723,14 +733,14 @@ documented error codes; the platform may additionally return global transport st
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **GET** `/accounts/{accountId}/fields` | `fields.list([params][, accountId])` | Field-list query | `PaginatedResult<FieldDefinition>` | 200, 401, 500 |
-| **POST** `/accounts/{accountId}/fields` | `fields.create(payload[, accountId])` | `CreateFieldPayload` | `FieldDefinition` | 200, 400, 401, 500 |
-| **GET** `/accounts/{accountId}/fields/{fieldId}` | `fields.get(fieldId[, accountId])` | — | `FieldDefinition` | 200, 401, 404, 500 |
-| **PUT** `/accounts/{accountId}/fields/{fieldId}` | `fields.update(fieldId, payload[, accountId])` | `UpdateFieldPayload` | `FieldDefinition` | 200, 401, 404, 500 |
-| **DELETE** `/accounts/{accountId}/fields/{fieldId}` | `fields.delete(fieldId[, accountId])` | — | `void` | 200, 401, 404, 500 |
+| **GET** `/accounts/{accountId}/fields` | `fields.list([params][, accountId])` | Field-list query | `PaginatedResult<FieldDefinition>` | 200, 401, 403, 404, 500 |
+| **POST** `/accounts/{accountId}/fields` | `fields.create(payload[, accountId])` | `CreateFieldPayload` | `FieldDefinition` | 200, 400, 401, 403, 404, 500 |
+| **GET** `/accounts/{accountId}/fields/{fieldId}` | `fields.get(fieldId[, accountId])` | — | `FieldDefinition` | 200, 401, 403, 404, 500 |
+| **PUT** `/accounts/{accountId}/fields/{fieldId}` | `fields.update(fieldId, payload[, accountId])` | `UpdateFieldPayload` | `FieldDefinition` | 200, 400, 401, 403, 404, 500 |
+| **DELETE** `/accounts/{accountId}/fields/{fieldId}` | `fields.delete(fieldId[, accountId])` | — | `void` | 200, 401, 403, 404, 500 |
 | **POST** `/accounts/{accountId}/fields/{fieldId}/validate` | `fields.validateAsWorkspace(fieldId, value[, accountId])`; signer form `fields.validate(fieldId, value, signerAccessCode[, accountId])` | Single validation | `FieldValidationResult` | 200, 400, 401, 403, 404, 410, 500 |
 | **POST** `/accounts/{accountId}/fields/validate-multiple` | `fields.validateMultipleAsWorkspace(values[, accountId])`; signer form `fields.validateMultiple(values, signerAccessCode[, accountId])` | `FieldValidationPayload[]` | `List<FieldValidationResult>` | 200, 400, 401, 403, 404, 410, 500 |
-| **GET** `/field-types` | `fields.listTypes()` | — | `List<FieldTypeInfo>` | 200, 401, 500 |
+| **GET** `/field-types` | `fields.listTypes()` | — | `List<FieldTypeInfo>` | 200, 401, 403, 500 |
 
 ### OAuth — 4 operations
 
@@ -754,11 +764,11 @@ answers 200 while the connection stays active.
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **GET** `/accounts/{accountId}/signers` | `signers.list([params][, accountId])` | `search`, pagination | `PaginatedResult<Signer>` | 200, 401, 500 |
-| **POST** `/accounts/{accountId}/signers` | `signers.create(payload[, accountId])` | `CreateSignerPayload` | `Signer` | 200, 400, 401, 500 |
-| **GET** `/accounts/{accountId}/signers/{signerId}` | `signers.get(signerId[, accountId])` | — | `Signer` | 200, 401, 404, 500 |
+| **GET** `/accounts/{accountId}/signers` | `signers.list([params][, accountId])` | `search`, pagination | `PaginatedResult<Signer>` | 200, 401, 403, 500 |
+| **POST** `/accounts/{accountId}/signers` | `signers.create(payload[, accountId])` | `CreateSignerPayload` | `Signer` | 200, 400, 401, 403, 500 |
+| **GET** `/accounts/{accountId}/signers/{signerId}` | `signers.get(signerId[, accountId])` | — | `Signer` | 200, 401, 403, 404, 500 |
 | **PUT** `/accounts/{accountId}/signers/{signerId}` | `signers.update(signerId, payload[, accountId])` | `UpdateSignerPayload` | `Signer` | 200, 400, 401, 403, 404, 500 |
-| **DELETE** `/accounts/{accountId}/signers/{signerId}` | `signers.delete(signerId[, accountId])` | — | `void` | 200, 401, 404, 500 |
+| **DELETE** `/accounts/{accountId}/signers/{signerId}` | `signers.delete(signerId[, accountId])` | — | `void` | 200, 401, 403, 404, 500 |
 
 `signers.create` always sends the documented POST. Use `signers.findOrCreate` only when exact-email reuse is the
 intended application policy; it does not update an existing signer.
@@ -792,16 +802,16 @@ intended application policy; it does not update an existing signer.
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **GET** `/accounts/{accountId}/tags` | `tags.list([params][, accountId])` | `search` | `PaginatedResult<Tag>` | 200, 401, 500 |
-| **POST** `/accounts/{accountId}/tags` | `tags.create(payload[, accountId])` | `CreateTagPayload` | `Tag` | 200, 400, 401, 409, 500 |
-| **PUT** `/accounts/{accountId}/tags/{tagId}` | `tags.update(tagId, payload[, accountId])` | `UpdateTagPayload` | `Tag` | 200, 400, 401, 404, 500 |
+| **GET** `/accounts/{accountId}/tags` | `tags.list([params][, accountId])` | `search`, `expand` | `PaginatedResult<Tag>` | 200, 401, 403, 500 |
+| **POST** `/accounts/{accountId}/tags` | `tags.create(payload[, params][, accountId])` | `CreateTagPayload`, optional `expand` | `Tag` | 200, 400, 401, 403, 409, 500 |
+| **PUT** `/accounts/{accountId}/tags/{tagId}` | `tags.update(tagId, payload[, params][, accountId])` | `UpdateTagPayload`, optional `expand` | `Tag` | 200, 400, 401, 403, 404, 500 |
 | **DELETE** `/accounts/{accountId}/tags/{tagId}` | `tags.delete(tagId[, force][, accountId])` | `force` query | `boolean` (`deleted`) | 200, 401, 403, 404, 500 |
 
 ### Templates — 1 operation
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **GET** `/accounts/{accountId}/templates` | `templates.list([params][, accountId])` | `search`, pagination | `PaginatedResult<TemplateListItem>` | 200, 401, 500 |
+| **GET** `/accounts/{accountId}/templates` | `templates.list([params][, accountId])` | `search`, pagination | `PaginatedResult<TemplateListItem>` | 200, 401, 403, 500 |
 
 Document creation and estimate operations for templates appear in the Documents table because that is how the
 official documentation categorizes them.
@@ -810,29 +820,29 @@ official documentation categorizes them.
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **GET** `/users/self` | `users.getSelf()` | — | `User` | 200, 401, 500 |
-| **GET** `/users/self/notification-preferences` | `users.getNotificationPreferences()` | — | `NotificationPreferences` | 200, 401, 500 |
-| **PUT** `/users/self/notification-preferences` | `users.updateNotificationPreferences(preferences)` | Partial `NotificationPreferences` | Complete `NotificationPreferences` | 200, 400, 401, 500 |
-| **GET** `/users/self/stats` | `users.stats([params])` | Stats query | `List<DocumentStatsRow>` | 200, 400, 401, 500 |
+| **GET** `/users/self` | `users.getSelf()` | — | `User` | 200, 401, 403, 500 |
+| **GET** `/users/self/notification-preferences` | `users.getNotificationPreferences()` | — | `NotificationPreferences` | 200, 401, 403, 500 |
+| **PUT** `/users/self/notification-preferences` | `users.updateNotificationPreferences(preferences)` | Partial `NotificationPreferences` | Complete `NotificationPreferences` | 200, 400, 401, 403, 500 |
+| **GET** `/users/self/stats` | `users.stats([params])` | Stats query | `List<DocumentStatsRow>` | 200, 400, 401, 403, 500 |
 
 ### Webhooks — 14 operations
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **GET** `/accounts/{accountId}/webhooks/subscriptions` | `webhooks.getSubscription([accountId])` | — | `WebhookSubscription` | 200, 401, 500 |
-| **PUT** `/accounts/{accountId}/webhooks/subscriptions` | `webhooks.register(payload[, accountId])` / `update(...)` | Webhook subscription | `WebhookSubscription` | 200, 400, 401, 500 |
-| **PUT** `/accounts/{accountId}/webhooks/inactivate` | `webhooks.inactivate([accountId])` | — | `WebhookSubscription` | 200, 401, 500 |
-| **GET** `/accounts/{accountId}/webhooks/endpoints` | `webhooks.listEndpoints([accountId])` / `listEndpointsByUrl(url[, accountId])` | Optional exact `url` | `List<WebhookEndpoint>`, oldest first | 200, 401, 500 |
-| **POST** `/accounts/{accountId}/webhooks/endpoints` | `webhooks.createEndpoint(payload[, accountId])` | Webhook endpoint | `WebhookEndpoint` | 200, 400, 401, 403 (plan limit), 500 |
-| **DELETE** `/accounts/{accountId}/webhooks/endpoints` | `webhooks.deleteEndpointByUrl(url[, accountId])` | Required `url` query | `void` | 200, 400, 401, 404, 500 |
-| **GET** `/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `webhooks.getEndpoint(endpointId[, accountId])` | — | `WebhookEndpoint` | 200, 401, 404, 500 |
-| **PUT** `/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `webhooks.updateEndpoint(endpointId, payload[, accountId])` | Partial webhook endpoint | `WebhookEndpoint` | 200, 400, 401, 404, 500 |
-| **DELETE** `/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `webhooks.deleteEndpoint(endpointId[, accountId])` | — | `void` | 200, 401, 404, 500 |
-| **GET** `/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret` | `webhooks.getEndpointSecret(endpointId[, accountId])` | — | `String` secret | 200, 400 (signing disabled), 401, 404, 500 |
-| **POST** `/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret/rotate` | `webhooks.rotateEndpointSecret(endpointId[, accountId])` / `(endpointId, keepPrevious[, accountId])` | Optional `{keep_previous: boolean}` | `String` / `WebhookSecretRotation` | 200, 400 (signing disabled), 401, 404, 500 |
-| **GET** `/webhooks/event-types` | `webhooks.listEventTypes()` | — | `List<WebhookEventTypeInfo>` | 200, 401, 500 |
+| **GET** `/accounts/{accountId}/webhooks/subscriptions` | `webhooks.getSubscription([accountId])` | — | `WebhookSubscription` | 200, 401, 403, 500 |
+| **PUT** `/accounts/{accountId}/webhooks/subscriptions` | `webhooks.register(payload[, accountId])` / `update(...)` | Webhook subscription | `WebhookSubscription` | 200, 400, 401, 403, 500 |
+| **PUT** `/accounts/{accountId}/webhooks/inactivate` | `webhooks.inactivate([accountId])` | — | `WebhookSubscription` | 200, 401, 403, 500 |
+| **GET** `/accounts/{accountId}/webhooks/endpoints` | `webhooks.listEndpoints([accountId])` / `listEndpointsByUrl(url[, accountId])` | Optional exact `url` | `List<WebhookEndpoint>`, oldest first | 200, 401, 403, 500 |
+| **POST** `/accounts/{accountId}/webhooks/endpoints` | `webhooks.createEndpoint(payload[, accountId])` | Webhook endpoint | `WebhookEndpoint` | 200, 400, 401, 403, 500 |
+| **DELETE** `/accounts/{accountId}/webhooks/endpoints` | `webhooks.deleteEndpointByUrl(url[, accountId])` | Required `url` query | `void` | 200, 400, 401, 403, 404, 500 |
+| **GET** `/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `webhooks.getEndpoint(endpointId[, accountId])` | — | `WebhookEndpoint` | 200, 401, 403, 404, 500 |
+| **PUT** `/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `webhooks.updateEndpoint(endpointId, payload[, accountId])` | Partial webhook endpoint | `WebhookEndpoint` | 200, 400, 401, 403, 404, 500 |
+| **DELETE** `/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `webhooks.deleteEndpoint(endpointId[, accountId])` | — | `void` | 200, 401, 403, 404, 500 |
+| **GET** `/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret` | `webhooks.getEndpointSecret(endpointId[, accountId])` | — | `String` secret | 200, 400 (signing disabled), 401, 403, 404, 500 |
+| **POST** `/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret/rotate` | `webhooks.rotateEndpointSecret(endpointId[, accountId])` / `(endpointId, keepPrevious[, accountId])` | Optional `{keep_previous: boolean}` | `String` / `WebhookSecretRotation` | 200, 400 (signing disabled), 401, 403, 404, 500 |
+| **GET** `/webhooks/event-types` | `webhooks.listEventTypes()` | — | `List<WebhookEventTypeInfo>` | 200, 401, 403, 500 |
 | **GET** `/accounts/{accountId}/webhooks` | `webhooks.listDispatches([params][, accountId])` | Webhook-history query | `PaginatedResult<WebhookDispatch>` | 200, 401, 403, 500 |
-| **POST** `/accounts/{accountId}/webhooks/{historyId}/retry` | `webhooks.retryDispatch(historyId[, accountId])` | — | `WebhookDispatch` | 200, 400, 401, 404, 500 |
+| **POST** `/accounts/{accountId}/webhooks/{historyId}/retry` | `webhooks.retryDispatch(historyId[, accountId])` | — | `WebhookDispatch` | 200, 400, 401, 403, 404, 500 |
 
 ## Teams, workspace identity and signer language
 
@@ -858,12 +868,12 @@ All account paths accept a final `accountId` override. Request objects below are
 
 | Model | Complete fields |
 |---|---|
-| `Team` | `id`, `name` (1–64 characters), `visibility` (`team` by default or `sender`), `member_ids: string[]`, ISO 8601 `created_at` and `updated_at` |
+| `Team` | `resource?`, `id`, `name` (1–64 characters), `visibility` (`team` by default or `sender`), `member_ids: string[]`, ISO 8601 `created_at` and `updated_at` |
 | `Team.MoveResult` | `documents` and `envelopes` integer counts |
 | `Team.Membership` | `team: Team`, `credentials: TeamCredentialReach[]` (empty for OAuth callers) |
 | `TeamCredentialReach` | `user_id?` (on member addition), `api_key: boolean`, `oauth_grants: Grant[]` |
 | `TeamCredentialReach.Grant` | `id`, `client?`, `workspace_wide: boolean` |
-| `AccountIdentity` | `name`, `taxpayer_id` (CPF or CNPJ), `phone_number`, `email`, `municipal_inscription?`, `state_inscription?`, `company?`, `address: Address`. Only responses include `id` and ISO 8601 `created_at`, `updated_at` |
+| `AccountIdentity` | `name`, `taxpayer_id` (CPF or CNPJ), `phone_number`, `email`, `municipal_inscription?`, `state_inscription?`, `company?`, `address: Address`. Only responses include `resource?`, `id` and ISO 8601 `created_at`, `updated_at` |
 | `AccountIdentity.Address` | `line1`, `line2?`, `house_number`, `neighborhood`, `city?`, `state?`, `postal_code`. All address values are strings |
 
 Use `teams:read` to list teams and `teams:write` for owner administration. A team shares documents with
@@ -906,7 +916,6 @@ These public methods compose official operations, provide typed aliases, or expo
 | Field validation overloads with `signerAccessCode` | Send the required `signer-access-code` query parameter, without workspace credentials, on single or multiple validation requests |
 | `signerSelf.uploadSignature(...)` with JPEG bytes | Detects JPEG input and sends `image/jpeg`; the official operation documents PNG |
 | `signerSelf.downloadDocument(..., signerAccessCode)` | Adds `signer-access-code` to the signer artifact request |
-| `CreateFieldPayload.setActive`, `UpdateFieldPayload.setType/setRequired` | Additional field request properties |
 | `WhatsappNotification.buttons[].url` | Additional response field retained by the Java model when present |
 | Concise `DocumentStatsRow` accessors | Java-only aliases for canonical notification/verification counters; historical input names deserialize without changing serialized JSON |
 | `webhooks.update(...)` | Alias for create-or-replace `register(...)` |
@@ -1061,37 +1070,38 @@ Reusing a key returns the original result regardless of the new body. An in-prog
 Every path below uses the shared transport. Account-scoped methods support a final `accountId` override;
 otherwise they use the configured workspace. Null list responses become empty lists.
 
-| HTTP operation | Java method | Request | Returned data |
-|---|---|---|---|
-| **GET** `/accounts/{accountId}/envelopes` | `envelopes.list([params[, accountId]])` | `search`, `status=open\|closed`, `page`, `per-page` | `PaginatedResult<DocumentEnvelope>` |
-| **POST** `/accounts/{accountId}/envelopes` | `envelopes.create(payload[, idempotencyKey[, accountId]])` | `CreateEnvelopePayload`; optional `Idempotency-Key` header | `DocumentEnvelope` |
-| **POST** `/accounts/{accountId}/envelopes/estimate-cost` | `envelopes.estimateCost(payload[, accountId])` | Creation payload; ceiling ignored | `CostEstimate` |
-| **GET** `/accounts/{accountId}/envelopes/{envelopeId}` | `envelopes.get(id[, accountId])` | — | `DocumentEnvelope` |
-| **PATCH** `/accounts/{accountId}/envelopes/{envelopeId}` | `envelopes.update(id, payload[, accountId])` | `UpdateEnvelopePayload` | `DocumentEnvelope` |
-| **DELETE** `/accounts/{accountId}/envelopes/{envelopeId}` | `envelopes.delete(id[, accountId])` | All documents must be closed | void; documents remain |
-| **GET** `/accounts/{accountId}/envelopes/{envelopeId}/activities` | `envelopes.activities(id, params[, accountId])` | `sort=id\|-id`, `page`, `per-page` | `PaginatedResult<DocumentActivity>` with document ID/name |
-| **GET** `/accounts/{accountId}/envelopes/{envelopeId}/download/{artifactName}` | `envelopes.download(id, artifact[, accountId])` | `original`, `certificated`, `certificate-page`, `pades`, `bundle` | ZIP `byte[]` |
-| **PUT** `/accounts/{accountId}/envelopes/{envelopeId}/cancel` | `envelopes.cancel(id[, accountId])` | — | `List<EnvelopeCancellation>` |
-| **PUT** `/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` | `envelopes.resend(id, signerId[, accountId])` | — | `EnvelopeResend` |
-| **POST** `/accounts/{accountId}/envelopes/{envelopeId}/documents` | `envelopes.addDocument(id, payload[, accountId])` | `EnvelopeDocumentPayload` | `DocumentEnvelope` |
-| **DELETE** `/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` | `envelopes.removeDocument(id, documentId[, accountId])` | — | `DocumentEnvelope`; removed document is cancelled |
-| **GET** `/accounts/{accountId}/embed-origins` | `embed.listOrigins([accountId])` | — | `List<EmbedOrigin>` |
-| **POST** `/accounts/{accountId}/embed-origins` | `embed.addOrigin(origin[, accountId])` | `{origin: string}` | `EmbedOrigin` |
-| **PUT** `/accounts/{accountId}/embed-origins/{originId}` | `embed.updateOrigin(id, origin[, accountId])` | `{origin: string}` | `EmbedOrigin` |
-| **DELETE** `/accounts/{accountId}/embed-origins/{originId}` | `embed.deleteOrigin(id[, accountId])` | — | void |
-| **POST** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions` | `embed.createSession(documentId, assignmentId, signerId)` | — | `EmbedSession` |
-| **POST** `/embed/sessions/{token}/exchange` | `embed.exchange(token, parentOrigin)` | Optional `{parent_origin: string}` | `EmbedSessionExchange`; hosted embed page only |
-| **GET** `/accounts/{accountId}/usage` | `accounts.usage([accountId])` | — | `AccountUsage` |
-| **GET** `/accounts/{accountId}/notification-policy` | `accounts.getNotificationPolicy([accountId])` | — | `NotificationPolicy` |
-| **PUT** `/accounts/{accountId}/notification-policy` | `accounts.updateNotificationPolicy(policy[, accountId])` | Non-empty partial `NotificationPolicy` | Complete `NotificationPolicy` |
-| **GET** `/users/self/push-preferences` | `users.getPushPreferences()` | — | `PushPreferences` |
-| **PUT** `/users/self/push-preferences` | `users.updatePushPreferences(preferences)` | Non-empty partial `PushPreferences` | Complete `PushPreferences` |
-| **GET** `/sign/theme` | `signerSelf.getTheme(code)` | `signer-access-code` | `AccountTheme` |
-| **GET** `/sign/logo` | `signerSelf.downloadLogo(code)` | `signer-access-code` | Image `byte[]` |
-| **POST** `/sign/certified-copy` | `signerSelf.requestCertifiedCopy(code[, documentId])` | `signer-access-code`; optional `{document_id: string}` | `CertifiedCopy` |
-| **GET** `/signers/downloads/{token}` | `signerSelf.downloadCertifiedCopy(token, pades)` | Append `/pades` when requested | PDF `byte[]` |
-| **POST** `/signers/downloads/{token}/resend` | `signerSelf.resendCertifiedCopy(token)` | — | `CertifiedCopy` |
-| **POST** `/accounts/{accountId}/webhooks/endpoints/{endpointId}/test` | `webhooks.testEndpoint(id[, accountId])` | — | `WebhookDispatch` |
+| HTTP operation | Java method | Request | Returned data | Statuses |
+|---|---|---|---|---|
+| **GET** `/accounts/{accountId}/envelopes` | `envelopes.list([params[, accountId]])` | `search`, `status=open\|closed`, `page`, `per-page` | `PaginatedResult<DocumentEnvelope>` | 200, 400, 401, 403, 404, 500 |
+| **POST** `/accounts/{accountId}/envelopes` | `envelopes.create(payload[, idempotencyKey[, accountId]])` | `CreateEnvelopePayload`; optional `Idempotency-Key` header | `DocumentEnvelope` | 200, 400, 401, 403, 404, 409, 429, 500, 503 |
+| **POST** `/accounts/{accountId}/envelopes/estimate-cost` | `envelopes.estimateCost(payload[, accountId])` | Creation payload; ceiling ignored | `CostEstimate` | 200, 400, 401, 403, 404, 500 |
+| **GET** `/accounts/{accountId}/envelopes/{envelopeId}` | `envelopes.get(id[, accountId])` | — | `DocumentEnvelope` | 200, 401, 403, 404, 500 |
+| **PATCH** `/accounts/{accountId}/envelopes/{envelopeId}` | `envelopes.update(id, payload[, accountId])` | `UpdateEnvelopePayload` | `DocumentEnvelope` | 200, 400, 401, 403, 404, 500 |
+| **DELETE** `/accounts/{accountId}/envelopes/{envelopeId}` | `envelopes.delete(id[, accountId])` | All documents must be closed | void; documents remain | 200, 401, 403, 404, 409, 500 |
+| **GET** `/accounts/{accountId}/envelopes/{envelopeId}/activities` | `envelopes.activities(id, params[, accountId])` | `sort=id\|-id`, `page`, `per-page` | `PaginatedResult<DocumentActivity>` with document ID/name | 200, 401, 403, 404, 500 |
+| **GET** `/accounts/{accountId}/envelopes/{envelopeId}/download/{artifactName}` | `envelopes.download(id, artifact[, accountId])` | `original`, `certificated`, `certificate-page`, `pades`, `bundle` | ZIP `byte[]` | 200, 401, 403, 404, 500 |
+| **PUT** `/accounts/{accountId}/envelopes/{envelopeId}/cancel` | `envelopes.cancel(id[, accountId])` | — | `List<EnvelopeCancellation>` | 200, 401, 403, 404, 500 |
+| **PUT** `/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` | `envelopes.resend(id, signerId[, accountId])` | — | `EnvelopeResend` | 200, 400, 401, 403, 404, 409, 500 |
+| **POST** `/accounts/{accountId}/envelopes/{envelopeId}/documents` | `envelopes.addDocument(id, payload[, accountId])` | `EnvelopeDocumentPayload` | `DocumentEnvelope` | 200, 400, 401, 403, 404, 409, 429, 500, 503 |
+| **DELETE** `/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` | `envelopes.removeDocument(id, documentId[, accountId])` | — | `DocumentEnvelope`; removed document is cancelled | 200, 401, 403, 404, 409, 500 |
+| **GET** `/accounts/{accountId}/embed-origins` | `embed.listOrigins([accountId])` | — | `List<EmbedOrigin>` | 200, 401, 403, 500 |
+| **POST** `/accounts/{accountId}/embed-origins` | `embed.addOrigin(origin[, accountId])` | `{origin: string}` | `EmbedOrigin` | 200, 400, 401, 403, 500 |
+| **PUT** `/accounts/{accountId}/embed-origins/{originId}` | `embed.updateOrigin(id, origin[, accountId])` | `{origin: string}` | `EmbedOrigin` | 200, 400, 401, 403, 404, 500 |
+| **DELETE** `/accounts/{accountId}/embed-origins/{originId}` | `embed.deleteOrigin(id[, accountId])` | — | void | 200, 401, 403, 404, 500 |
+| **POST** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions` | `embed.createSession(documentId, assignmentId, signerId)` | — | `EmbedSession` | 200, 400, 401, 403, 404, 409, 429, 500 |
+| **POST** `/embed/sessions/{token}/exchange` | `embed.exchange(token, parentOrigin)` | Optional `{parent_origin: string}` | `EmbedSessionExchange`; hosted embed page only | 200, 409, 410, 500 |
+| **GET** `/accounts/{accountId}/usage` | `accounts.usage([accountId])` | — | `AccountUsage` | 200, 401, 403, 404, 500 |
+| **GET** `/accounts/{accountId}/notification-policy` | `accounts.getNotificationPolicy([accountId])` | — | `NotificationPolicy` | 200, 401, 403, 500 |
+| **PUT** `/accounts/{accountId}/notification-policy` | `accounts.updateNotificationPolicy(policy[, accountId])` | Non-empty partial `NotificationPolicy` | Complete `NotificationPolicy` | 200, 400, 401, 403, 500 |
+| **GET** `/users/self/push-preferences` | `users.getPushPreferences()` | — | `PushPreferences` | 200, 401, 403, 500 |
+| **PUT** `/users/self/push-preferences` | `users.updatePushPreferences(preferences)` | Non-empty partial `PushPreferences` | Complete `PushPreferences` | 200, 400, 401, 403, 500 |
+| **GET** `/sign/theme` | `signerSelf.getTheme(code)` | `signer-access-code` | `AccountTheme` | 200, 400, 401, 500 |
+| **GET** `/sign/logo` | `signerSelf.downloadLogo(code)` | `signer-access-code` | Image `byte[]` | 200, 400, 401, 404, 500 |
+| **POST** `/sign/certified-copy` | `signerSelf.requestCertifiedCopy(code[, documentId])` | `signer-access-code`; optional `{document_id: string}` | `CertifiedCopy` | 200, 400, 401, 404, 409, 429, 500 |
+| **GET** `/signers/downloads/{token}` | `signerSelf.downloadCertifiedCopy(token, false)` | Token in path | Certified PDF `byte[]` | 200, 302, 404, 500 |
+| **GET** `/signers/downloads/{token}/pades` | `signerSelf.downloadCertifiedCopy(token, true)` | Token in path | Qualified PDF `byte[]` | 200, 302, 404, 500 |
+| **POST** `/signers/downloads/{token}/resend` | `signerSelf.resendCertifiedCopy(token)` | — | `CertifiedCopy` | 200, 404, 409, 429, 500 |
+| **POST** `/accounts/{accountId}/webhooks/endpoints/{endpointId}/test` | `webhooks.testEndpoint(id[, accountId])` | — | `WebhookDispatch` | 200, 401, 403, 404, 429, 500 |
 
 Common errors remain `ApiException`: `400` invalid fields, `401` absent credentials, `403` plan/role/scope
 restriction, `404` missing resource, `409` incompatible state or credit ceiling, and `429` rate limiting.
@@ -1195,11 +1205,11 @@ Account-scoped overloads accept an optional account ID and otherwise use the con
 
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
-| **POST** `/documents/{documentId}/scheduled-sends` | `assignments.schedule(documentId, payload, sendAt)` | Assignment create plus `send_at` | `ScheduledSend` | 200, 400, 401, 403, 404, 500 |
+| **POST** `/documents/{documentId}/scheduled-sends` | `assignments.schedule(documentId, payload, sendAt)` | Assignment create with explicit `signers` plus `send_at` | `ScheduledSend` | 200, 400, 401, 403, 404, 500 |
 | **POST** `/accounts/{accountId}/scheduled-sends` | `envelopes.schedule(payload, sendAt[, accountId])` | Envelope create plus `send_at`; no idempotency key | `ScheduledSend` | 200, 400, 401, 403, 404, 500 |
 | **GET** `/accounts/{accountId}/scheduled-sends` | `scheduledSends.list([params][, accountId])` | Optional `document_id`, `page`, `per-page` | `PaginatedResult<ScheduledSend>` | 200, 400, 401, 403, 404, 500 |
 | **PUT** `/accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel` | `scheduledSends.cancel(id[, accountId])` | Empty body | `ScheduledSend` | 200, 401, 403, 404, 409, 500 |
-| **PUT** `/accounts/{accountId}/scheduled-sends/{scheduledSendId}/send` | `scheduledSends.sendNow(id[, accountId])` | Empty body; a refusal leaves the job pending | `ScheduledSend` | 200, 400, 401, 403, 404, 409, 429, 500 |
+| **PUT** `/accounts/{accountId}/scheduled-sends/{scheduledSendId}/send` | `scheduledSends.sendNow(id[, accountId])` | Empty body; a refusal leaves the job pending | `ScheduledSend` | 200, 400, 401, 403, 404, 409, 429, 500, 503 |
 | **GET** `/documents/{documentId}/signer-capacities` | `assignments.signerCapacities(documentId)` | — | `List<SignerCapacity>` | 200, 401, 403, 404, 500 |
 | **GET** `/documents/{documentId}/watchers` | `documents.listWatchers(documentId)` | — | `List<Signer>` | 200, 401, 403, 404, 500 |
 | **PUT** `/documents/{documentId}/watchers` | `documents.setWatchers(documentId, ids)` | `{ "watcher_ids": ["contact-id"] }`; empty list clears | `List<Signer>` | 200, 400, 401, 403, 404, 500 |

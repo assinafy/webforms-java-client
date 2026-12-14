@@ -18,16 +18,16 @@ O SDK exige Java 25+, Maven 3.9.16+ quando usado com Maven e TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.14.0</version>
+    <version>2.15.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.14.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.15.0'
 ```
 
-O Maven Central não exige credenciais de repositório. O guia de instalação cobre GitHub Packages e Gradle
-Kotlin DSL.
+Se a versão não estiver no Maven Central, use o [GitHub Packages](docs/INSTALLATION.md#github-packages).
+As versões disponíveis no Maven Central não exigem credenciais.
 
 ## Configuração do cliente
 
@@ -107,8 +107,8 @@ if (termsAccepted && signerConfirmed) {
 }
 ```
 
-Para `collect`, envie a assinatura e a rubrica com `uploadSignature` e forneça os valores obrigatórios
-de `AssignmentSignEntry`. Para biometria, consulte `getIdentityVerification` e obtenha consentimento explícito
+Para `collect`, envie a assinatura e a rubrica com `uploadSignature`. Envie [a opção escolhida e o valor
+booleano da caixa de seleção](docs/EXAMPLES.md#field-definitions) com os demais campos. Para biometria, consulte `getIdentityVerification` e obtenha consentimento explícito
 antes de `startIdentityVerification`. Veja o [fluxo](docs/EXAMPLES.md#signer-facing-authorised-via-signer-access-code-query-param).
 Aguarde a certificação por webhook ou consulta. Para assinatura qualificada, solicite `pades`.
 

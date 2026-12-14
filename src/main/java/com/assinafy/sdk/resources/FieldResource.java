@@ -352,6 +352,8 @@ public final class FieldResource extends BaseResource {
             if (payload.getName().isBlank()) throw new ValidationException("Field name cannot be blank");
             body.put("name", payload.getName());
         }
+        if (payload.getChoices() != null) body.put("choices", payload.getChoices());
+        if (payload.isDisplaySet()) body.put("display", payload.getDisplay());
         if (payload.isRegexSet()) body.put("regex", payload.getRegex());
         if (payload.getRequired() != null) body.put("is_required", payload.getRequired());
         if (payload.getActive() != null) body.put("is_active", payload.getActive());

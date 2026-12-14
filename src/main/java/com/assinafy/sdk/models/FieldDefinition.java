@@ -3,6 +3,8 @@ package com.assinafy.sdk.models;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.util.List;
+
 /** Reusable account field definition and its validation/display flags. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public final class FieldDefinition {
@@ -14,6 +16,10 @@ public final class FieldDefinition {
     private String resource;
     private String name;
     private String type;
+    @JsonProperty("choices")
+    private List<String> choices;
+    @JsonProperty("display")
+    private String display;
     private String regex;
 
     @JsonProperty("is_pre_defined")
@@ -187,4 +193,16 @@ public final class FieldDefinition {
      * @param visible value of {@code is_visible}
      */
     public void setVisible(Boolean visible) { this.visible = visible; }
+
+    /**
+     * Returns the options for a choice field.
+     * @return exact option texts in display order, or null
+     */
+    public List<String> getChoices() { return choices; }
+
+    /**
+     * Returns the presentation of a choice field.
+     * @return menu, radio or null
+     */
+    public String getDisplay() { return display; }
 }

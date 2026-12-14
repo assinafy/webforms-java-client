@@ -30,7 +30,7 @@ public final class TagResource extends BaseResource {
     /**
      * {@code GET /accounts/{account_id}/tags}.
      *
-     * @param params optional {@code search} filter
+     * @param params optional {@code search} and comma-separated {@code expand} values
      * @param accountId account override, or {@code null} for the client default
      * @return workspace tag page
      */
@@ -42,7 +42,7 @@ public final class TagResource extends BaseResource {
      * {@code GET /accounts/{account_id}/tags}.
      * Returns default account's tag page.
      *
-     * @param params optional {@code search} filter
+     * @param params optional {@code search} and comma-separated {@code expand} values
      * @return default account's tag page
      */
     public PaginatedResult<Tag> list(Map<String, String> params) {
@@ -67,8 +67,20 @@ public final class TagResource extends BaseResource {
      * @return created tag
      */
     public Tag create(CreateTagPayload payload, String accountId) {
+        return create(payload, Map.of(), accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{account_id}/tags}.
+     *
+     * @param payload required tag fields
+     * @param params optional comma-separated tag usage fields in {@code expand}
+     * @param accountId account override, or {@code null} for the client default
+     * @return created tag
+     */
+    public Tag create(CreateTagPayload payload, Map<String, String> params, String accountId) {
         validateCreatePayload(payload);
-        return httpPost(accountPath(accountId) + "/tags", payload, Tag.class);
+        return httpPost(accountPath(accountId) + "/tags", payload, Tag.class, params);
     }
 
     /**
@@ -91,9 +103,22 @@ public final class TagResource extends BaseResource {
      * @return updated tag
      */
     public Tag update(String tagId, UpdateTagPayload payload, String accountId) {
+        return update(tagId, payload, Map.of(), accountId);
+    }
+
+    /**
+     * {@code PUT /accounts/{account_id}/tags/{tag_id}}.
+     *
+     * @param tagId required tag identifier
+     * @param payload required partial tag update
+     * @param params optional comma-separated tag usage fields in {@code expand}
+     * @param accountId account override, or {@code null} for the client default
+     * @return updated tag
+     */
+    public Tag update(String tagId, UpdateTagPayload payload, Map<String, String> params, String accountId) {
         String tid = requireId(tagId, "Tag ID");
         Map<String, Object> body = buildUpdateBody(payload);
-        return httpPut(accountPath(accountId) + "/tags/" + tid, body, Tag.class);
+        return httpPut(accountPath(accountId) + "/tags/" + tid, body, Tag.class, params);
     }
 
     /**
@@ -110,8 +135,8 @@ public final class TagResource extends BaseResource {
 
     /**
      * {@code DELETE /accounts/{account_id}/tags/{tag_id}} - delete a workspace tag. When {@code force} is
-     * {@code true} the {@code ?force=true} query is sent, which also detaches the tag from any documents it is
-     * attached to; otherwise the delete fails if the tag is still in use. Returns the response's
+     * {@code true} the {@code ?force=true} query is sent, which also detaches the tag from documents and
+     * templates. Otherwise deletion fails if the tag is still in use. Returns the response's
      * {@code deleted} flag.
      *
      * @param tagId required tag identifier

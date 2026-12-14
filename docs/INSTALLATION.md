@@ -9,7 +9,8 @@
 The artifact runs on Java 25 and every later compatible JDK. The included wrapper pins Maven 3.9.16, and CI
 compiles, tests, and packages the release artifacts on the current JDK 25 LTS.
 
-The artifact is published to Maven Central, so no repository entry or credentials are needed.
+Versions available on Maven Central need no repository entry or credentials. If your version is available
+only on [GitHub Packages](#github-packages), configure that repository before resolving the dependency.
 
 ## Maven
 
@@ -19,7 +20,7 @@ Add the dependency to your `pom.xml`:
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.14.0</version>
+    <version>2.15.0</version>
 </dependency>
 ```
 
@@ -37,7 +38,7 @@ the repository-pinned Maven release: `./mvnw verify`.
 
 ```groovy
 dependencies {
-    implementation 'com.assinafy:webforms-java-client-sdk:2.14.0'
+    implementation 'com.assinafy:webforms-java-client-sdk:2.15.0'
 }
 ```
 
@@ -45,13 +46,13 @@ Or with Kotlin DSL:
 
 ```kotlin
 dependencies {
-    implementation("com.assinafy:webforms-java-client-sdk:2.14.0")
+    implementation("com.assinafy:webforms-java-client-sdk:2.15.0")
 }
 ```
 
 ## GitHub Packages
 
-The same versions are also published to GitHub Packages. To install from there instead, add the repository
+To install from GitHub Packages, add the repository
 to your `pom.xml`:
 
 ```xml

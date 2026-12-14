@@ -253,4 +253,24 @@ class FieldResourceTest {
         assertThatThrownBy(() -> resource.create(new CreateFieldPayload("text", "")))
                 .isInstanceOf(ValidationException.class);
     }
+
+    @Test
+    void choiceFieldsRoundTripAndDisplayCanBeResetWithoutChangingOptions() throws Exception {
+        var options = List.of("Monthly", "Yearly");
+        var body = Map.of("type", "choice", "name", "Billing", "choices", options, "display", "radio");
+        server.enqueue(okJson(body));
+        var field = resource.create(new CreateFieldPayload("choice", "Billing")
+                .setChoices(options).setDisplay("radio"));
+        assertThat(field.getDisplay()).isEqualTo("radio");
+        assertThat(field.getChoices()).isEqualTo(options);
+        assertThat(MAPPER.readTree(server.takeRequest().getBody().readUtf8())).isEqualTo(MAPPER.valueToTree(body));
+
+        server.enqueue(okJson(body));
+        resource.update("f", new UpdateFieldPayload().setChoices(options).setDisplay("radio"));
+        assertThat(server.takeRequest().getBody().readUtf8())
+                .isEqualTo("{\"choices\":[\"Monthly\",\"Yearly\"],\"display\":\"radio\"}");
+        server.enqueue(okJson(Map.of("display", "menu")));
+        resource.update("f", new UpdateFieldPayload().setDisplay(null));
+        assertThat(server.takeRequest().getBody().readUtf8()).isEqualTo("{\"display\":null}");
+    }
 }

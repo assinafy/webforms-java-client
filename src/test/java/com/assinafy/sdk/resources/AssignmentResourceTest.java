@@ -541,8 +541,6 @@ class AssignmentResourceTest {
                 .isInstanceOf(com.assinafy.sdk.exceptions.ValidationException.class);
         assertThatThrownBy(() -> new AssignmentSignEntry("i", "f", "", "value"))
                 .isInstanceOf(com.assinafy.sdk.exceptions.ValidationException.class);
-        assertThatThrownBy(() -> new AssignmentSignEntry("i", "f", "p", null))
-                .isInstanceOf(com.assinafy.sdk.exceptions.ValidationException.class);
         assertThatThrownBy(() -> new DisplaySettings(0, 0, 0, 10, 12))
                 .isInstanceOf(com.assinafy.sdk.exceptions.ValidationException.class);
         assertThatThrownBy(() -> new DisplaySettings(Double.NaN, 0, 10, 10, 12))
@@ -760,5 +758,45 @@ class AssignmentResourceTest {
         assertThat(cost.getTotalCredits()).isNull();
         assertThat(cost.getHasSufficientCredits()).isNull();
         assertThat(cost.getHasSufficientResources()).isNull();
+    }
+
+    @Test
+    void collectCreationInfersSignersFromFieldsButSchedulingNeedsExplicitContacts() throws Exception {
+        var placement = new CollectFieldPlacement("s", "f", new DisplaySettings(1, 2, 20, 10, 9));
+        var payload = new CreateAssignmentPayload().setMethod("collect")
+                .setCollectEntries(List.of(new CollectAssignmentEntry("p", List.of(placement))));
+        server.enqueue(okJson(Map.of("items", List.of(Map.of("field", Map.of(
+                "type", "choice", "choices", List.of("Red", "Blue"), "display", "radio"))))));
+        var field = resource.create("doc", payload).getItems().getFirst().getField();
+        assertThat(field.getChoices()).containsExactly("Red", "Blue");
+        assertThat(field.getDisplay()).isEqualTo("radio");
+        var req = server.takeRequest();
+        assertThat(req.getMethod()).isEqualTo("POST");
+        assertThat(req.getPath()).isEqualTo("/documents/doc/assignments");
+        assertThat(MAPPER.readTree(req.getBody().readUtf8())).isEqualTo(MAPPER.readTree("""
+                {"method":"collect","entries":[{"page_id":"p","fields":[{"signer_id":"s","field_id":"f",
+                 "display_settings":{"left":1.0,"top":2.0,"width":20.0,"height":10.0,"fontSize":9.0}}]}]}
+                """));
+        assertThatThrownBy(() -> resource.schedule("doc", payload, "2027-01-01T10:00:00Z"))
+                .isInstanceOf(ValidationException.class);
+        assertThat(server.getRequestCount()).isOne();
+    }
+
+    @Test
+    void collectSubmissionKeepsCheckboxNumbersChoicesAndOptionalNullsDistinct() throws Exception {
+        server.enqueue(okJson(List.of()));
+        resource.sign("d", "a", "code", List.of(
+                Map.of("itemId", "a", "fieldId", "1", "pageId", "p", "value", false),
+                Map.of("itemId", "b", "fieldId", "2", "pageId", "p", "value", 42),
+                new AssignmentSignEntry("c", "3", "p", "Red"),
+                new AssignmentSignEntry("d", "4", "p", null)));
+        var req = server.takeRequest();
+        assertThat(req.getPath()).isEqualTo("/documents/d/assignments/a?signer-access-code=code");
+        assertThat(MAPPER.readTree(req.getBody().readUtf8())).isEqualTo(MAPPER.readTree("""
+                [{"itemId":"a","fieldId":"1","pageId":"p","value":false},
+                 {"itemId":"b","fieldId":"2","pageId":"p","value":42},
+                 {"itemId":"c","fieldId":"3","pageId":"p","value":"Red"},
+                 {"itemId":"d","fieldId":"4","pageId":"p","value":null}]
+                """));
     }
 }

@@ -91,7 +91,7 @@ public final class AssignmentResource extends BaseResource {
      * "notification_methods": ["Email"|"Whatsapp"], "step", "sign_as", "embedded"}],
      * "entries", "message", "expires_at", "copy_receiver_ids", "reminder", "max_total_credits"}}. Each signer
      * {@code id} is required; {@code method} defaults to virtual and {@code collect} also requires
-     * {@code entries}.
+     * {@code entries}. For collect creation the API can infer signers from the placed fields.
      * Response {@code data}: the {@link Assignment}.
      *
      * @param documentId required document identifier
@@ -110,13 +110,16 @@ public final class AssignmentResource extends BaseResource {
      * {@code POST /documents/{documentId}/scheduled-sends}. Stores an assignment for later delivery.
      * Nothing is sent or charged now. Scheduling requires documents:write for OAuth.
      * @param documentId document identifier
-     * @param payload assignment values, with expiration at least two hours after sendAt if supplied
+     * @param payload assignment with explicit signers and optional expiration at least two hours after sendAt
      * @param sendAt whole-second ISO 8601 timestamp with offset, one hour to 90 days ahead
      * @return pending scheduled send
      */
     public ScheduledSend schedule(String documentId, CreateAssignmentPayload payload, String sendAt) {
         requireValue(sendAt, "Send time");
         Map<String, Object> body = buildPayload(payload, false);
+        if (!body.containsKey("signers")) {
+            throw new ValidationException("Scheduled assignments require explicit signers");
+        }
         body.put("send_at", sendAt);
         return httpPost("/documents/" + requireId(documentId, "Document ID") + "/scheduled-sends",
                 body, ScheduledSend.class);
@@ -155,7 +158,8 @@ public final class AssignmentResource extends BaseResource {
      * {@code POST /documents/{documentId}/assignments/{assignmentId}} — sign the document. For a
      * {@code collect} assignment, {@code entries} is an array of {@code {itemId, fieldId, pageId, value}}
      * objects; a {@code virtual} assignment ignores the body, so pass an empty list (or {@code null}) and the SDK
-     * sends {@code []}. Failures are surfaced as exceptions.
+     * sends {@code []}. Use an exact option for a choice. For checkboxes or numeric values, pass maps
+     * with the same keys and a Boolean or Number value.
      *
      * @param documentId required document identifier
      * @param assignmentId required assignment identifier
@@ -344,7 +348,7 @@ public final class AssignmentResource extends BaseResource {
         }
         String method = assignmentMethod(payload.getMethod(), payload.getEntries());
         List<SignerRef> signerRefs = payload.resolveSignerRefs();
-        if (signerRefs.isEmpty()) {
+        if (signerRefs.isEmpty() && (estimate || "virtual".equals(method))) {
             throw new ValidationException("At least one signer is required");
         }
 
@@ -362,7 +366,7 @@ public final class AssignmentResource extends BaseResource {
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("method", method);
-        body.put("signers", normalisedSigners);
+        if (!normalisedSigners.isEmpty()) body.put("signers", normalisedSigners);
         if (!estimate) {
             if (payload.getMaxTotalCredits() != null) {
                 validateCreditCeiling(payload.getMaxTotalCredits());
