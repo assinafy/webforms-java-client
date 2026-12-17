@@ -5,6 +5,7 @@ import com.assinafy.sdk.models.DocumentDetails;
 import com.assinafy.sdk.models.DocumentEnvelope;
 import com.assinafy.sdk.models.Team;
 import com.assinafy.sdk.models.TeamCredentialReach;
+import com.assinafy.sdk.models.TemplateDetails;
 import com.fasterxml.jackson.core.type.TypeReference;
 import okhttp3.OkHttpClient;
 
@@ -117,7 +118,7 @@ public final class TeamResource extends BaseResource {
      * @param teamId team identifier
      * @param destination destination team or null for workspace visibility
      * @param accountId workspace override or null
-     * @return counts of documents and envelopes moved
+     * @return counts of documents, envelopes and templates moved
      */
     public Team.MoveResult move(String teamId, String destination, String accountId) {
         return httpPut(teamPath(teamId, accountId) + "/move", filing(destination), Team.MoveResult.class);
@@ -127,7 +128,7 @@ public final class TeamResource extends BaseResource {
      * {@code PUT /accounts/{accountId}/teams/{teamId}/move} in the default workspace.
      * @param teamId team identifier
      * @param destination destination team or null for workspace visibility
-     * @return counts of documents and envelopes moved
+     * @return counts of documents, envelopes and templates moved
      */
     public Team.MoveResult move(String teamId, String destination) {
         return move(teamId, destination, null);
@@ -264,6 +265,28 @@ public final class TeamResource extends BaseResource {
      */
     public DocumentEnvelope moveEnvelope(String envelopeId, String destination) {
         return moveEnvelope(envelopeId, destination, null);
+    }
+
+    /**
+     * {@code PUT /accounts/{accountId}/templates/{templateId}/team}. Only future documents inherit the move.
+     * @param templateId template identifier
+     * @param destination destination team, or null or empty for workspace visibility (owners only)
+     * @param accountId workspace override or null
+     * @return updated template
+     */
+    public TemplateDetails moveTemplate(String templateId, String destination, String accountId) {
+        return httpPut(accountPath(accountId) + "/templates/" + requireId(templateId, "Template ID") + "/team",
+                filing("".equals(destination) ? null : destination), TemplateDetails.class);
+    }
+
+    /**
+     * {@code PUT /accounts/{accountId}/templates/{templateId}/team} in the default workspace.
+     * @param templateId template identifier
+     * @param destination destination team, or null or empty for workspace visibility (owners only)
+     * @return updated template
+     */
+    public TemplateDetails moveTemplate(String templateId, String destination) {
+        return moveTemplate(templateId, destination, null);
     }
 
     private String teamPath(String teamId, String accountId) {

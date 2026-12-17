@@ -87,6 +87,9 @@ public final class DocumentDetails {
     @JsonProperty("has_contract")
     private Boolean hasContract;
 
+    @JsonProperty("require_scroll_to_end")
+    private Boolean requireScrollToEnd;
+
     private List<DocumentActivity> activities;
 
     /**
@@ -376,6 +379,18 @@ public final class DocumentDetails {
      * @return whether the document has contract terms, or {@code null} when unknown
      */
     public Boolean getHasContract() { return hasContract; }
+
+    /**
+     * Returns the open signer's scroll requirement from {@code GET /sign?expand=require_scroll_to_end}.
+     * @return whether scrolling to the end is required, or null when absent
+     */
+    public Boolean getRequireScrollToEnd() { return requireScrollToEnd; }
+
+    /**
+     * Sets the signer view's scroll requirement.
+     * @param required whether scrolling to the end is required, or null when absent
+     */
+    public void setRequireScrollToEnd(Boolean required) { this.requireScrollToEnd = required; }
 
     /**
      * Sets contextual contract-presence flag.

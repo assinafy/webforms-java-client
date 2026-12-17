@@ -3,7 +3,7 @@ package com.assinafy.sdk.models;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** Request fields shared by account creation and update. */
+/** Account creation and partial update fields. Only updates accept require_mfa. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class AccountPayload {
 
@@ -11,6 +11,9 @@ public final class AccountPayload {
 
     @JsonProperty("notification_sender_type")
     private String notificationSenderType;
+
+    @JsonProperty("require_mfa")
+    private Boolean requireMfa;
 
     /** Creates an empty payload for a partial account update. */
     public AccountPayload() {}
@@ -56,4 +59,17 @@ public final class AccountPayload {
         this.notificationSenderType = notificationSenderType;
         return this;
     }
+
+    /**
+     * Returns the requested login policy.
+     * @return true to require MFA, false to disable the requirement, or null to leave it unchanged
+     */
+    public Boolean getRequireMfa() { return requireMfa; }
+
+    /**
+     * Sets the workspace login policy on update. Enabling it requires MFA on the owner's own account.
+     * @param requireMfa whether members must use MFA, or null to omit
+     * @return this payload
+     */
+    public AccountPayload setRequireMfa(Boolean requireMfa) { this.requireMfa = requireMfa; return this; }
 }

@@ -37,8 +37,16 @@ public record Team(String id, String name, String visibility,
      * Result of moving a team's contents.
      * @param documents number of documents moved
      * @param envelopes number of envelopes moved
+     * @param templates number of templates moved
      */
-    public record MoveResult(int documents, int envelopes) {}
+    public record MoveResult(int documents, int envelopes, int templates) {
+        /**
+         * Creates a result without a template count.
+         * @param documents number of documents moved
+         * @param envelopes number of envelopes moved
+         */
+        public MoveResult(int documents, int envelopes) { this(documents, envelopes, 0); }
+    }
 
     /**
      * Result of adding members.

@@ -6,8 +6,8 @@ import java.util.List;
 /**
  * Options for creating an assignment (or estimating its cost). This is a builder-style holder; the resource
  * serializes it into the wire body ({@code method}, {@code signers[]}, {@code message}, {@code expires_at},
- * {@code copy_receiver_ids}, {@code reminder}, {@code entries}) itself, so no Jackson field mapping is needed
- * here.
+ * {@code copy_receiver_ids}, {@code reminder}, {@code require_scroll_to_end}, {@code max_total_credits},
+ * {@code entries}) itself.
  */
 public final class CreateAssignmentPayload {
 
@@ -21,6 +21,7 @@ public final class CreateAssignmentPayload {
     private String expiresAt;
     private List<String> copyReceivers;
     private String reminder;
+    private Boolean requireScrollToEnd;
     private List<?> entries;
 
     /**
@@ -155,6 +156,22 @@ public final class CreateAssignmentPayload {
      * @return this payload
      */
     public CreateAssignmentPayload setReminder(String reminder) { this.reminder = reminder; return this; }
+
+    /**
+     * Returns the scroll requirement for this assignment.
+     * @return whether each signer must reach the end, or null to omit
+     */
+    public Boolean getRequireScrollToEnd() { return requireScrollToEnd; }
+
+    /**
+     * Requires each signing page to report reaching the end before signing.
+     * @param required true to require scrolling, false to disable, or null to omit
+     * @return this payload
+     */
+    public CreateAssignmentPayload setRequireScrollToEnd(Boolean required) {
+        requireScrollToEnd = required;
+        return this;
+    }
 
     /**
      * Returns collect page entries; prefer {@link CollectAssignmentEntry} over raw maps.

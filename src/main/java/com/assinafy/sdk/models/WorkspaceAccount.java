@@ -24,6 +24,9 @@ public final class WorkspaceAccount {
     @JsonProperty("notification_sender_type")
     private String notificationSenderType;
 
+    @JsonProperty("require_mfa")
+    private Boolean requireMfa;
+
     @JsonProperty("is_delete_allowed")
     private Boolean deleteAllowed;
 
@@ -170,20 +173,32 @@ public final class WorkspaceAccount {
      */
     public void setLimits(Map<String, Object> limits) { this.limits = limits; }
 
-    @com.fasterxml.jackson.annotation.JsonProperty("signing_features")
-    private java.util.Map<String, Boolean> signingFeatures;
+    /**
+     * Returns the workspace login policy for members using Assinafy applications.
+     * @return whether MFA is required, or null if omitted
+     */
+    public Boolean getRequireMfa() { return requireMfa; }
+
+    /**
+     * Sets the workspace login policy.
+     * @param requireMfa whether MFA is required, or null if omitted
+     */
+    public void setRequireMfa(Boolean requireMfa) { this.requireMfa = requireMfa; }
+
+    @JsonProperty("signing_features")
+    private Map<String, Boolean> signingFeatures;
 
     /**
      * Returns plan signing capabilities requested with expand=signing_features.
      * @return plan signing capabilities requested with expand=signing_features
      */
-    public java.util.Map<String, Boolean> getSigningFeatures() { return signingFeatures; }
+    public Map<String, Boolean> getSigningFeatures() { return signingFeatures; }
 
     /**
      * Sets plan signing capabilities requested with expand=signing_features.
      * @param value plan signing capabilities requested with expand=signing_features
      */
-    public void setSigningFeatures(java.util.Map<String, Boolean> value) {
+    public void setSigningFeatures(Map<String, Boolean> value) {
         signingFeatures = value;
     }
 }

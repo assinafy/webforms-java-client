@@ -28,6 +28,22 @@ public final class TemplateSigner {
 
     private Integer step;
 
+    @JsonProperty("sign_as")
+    private String signAs;
+
+    /**
+     * Returns the certificate capacity for this signing role.
+     * @return capacity or null for Sign
+     */
+    public String getSignAs() { return signAs; }
+
+    /**
+     * Sets the capacity for this role. Copy receivers ignore it.
+     * @param signAs exact API capacity, or null for Sign
+     * @return this signer
+     */
+    public TemplateSigner setSignAs(String signAs) { this.signAs = signAs; return this; }
+
     /**
      * Creates a template signer that will be resolved for the supplied role.
      *

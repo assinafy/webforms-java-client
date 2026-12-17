@@ -22,6 +22,9 @@ public final class TemplateDetails {
     @JsonProperty("account_id")
     private String accountId;
 
+    @JsonProperty("team_id")
+    private String teamId;
+
     private List<TemplateRole> roles;
     private List<TemplatePage> pages;
     private List<Tag> tags;
@@ -37,6 +40,18 @@ public final class TemplateDetails {
 
     /** Creates an empty template model for JSON deserialization. */
     public TemplateDetails() {}
+
+    /**
+     * Returns the team inherited by documents generated from this template.
+     * @return team identifier, or null for a workspace template
+     */
+    public String getTeamId() { return teamId; }
+
+    /**
+     * Sets the template's team.
+     * @param teamId team identifier, or null for a workspace template
+     */
+    public void setTeamId(String teamId) { this.teamId = teamId; }
 
     /**
      * Returns template identifier.

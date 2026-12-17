@@ -477,14 +477,15 @@ class DocumentResourceTest {
     }
 
     @Test
-    void estimateTemplateCost_sendsOnlyRoleAndChannels() throws Exception {
+    void estimateTemplateCost_sendsOnlyRoleCapacityAndChannels() throws Exception {
         server.enqueue(okJson(Map.of("has_sufficient_resources", true)));
 
         resource.estimateCostFromTemplate("template-1", List.of(new TemplateSigner("role-1", "signer-1")
-                .setVerificationMethod("Email").setNotificationMethods(List.of("Email")).setStep(2)));
+                .setVerificationMethod("Email").setNotificationMethods(List.of("Email"))
+                .setSignAs("Buyer").setStep(2)));
 
         assertThat(server.takeRequest().getBody().readUtf8()).isEqualTo("{\"signers\":[{\"role_id\":\"role-1\","
-                + "\"verification_method\":\"Email\",\"notification_methods\":[\"Email\"]}]}");
+                + "\"sign_as\":\"Buyer\",\"verification_method\":\"Email\",\"notification_methods\":[\"Email\"]}]}");
     }
 
     @Test

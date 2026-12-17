@@ -79,6 +79,22 @@ class AccountResourceTest {
     }
 
     @Test
+    void mfaPolicyIsUpdateOnlyAndPreservesFalse() throws Exception {
+        assertThatThrownBy(() -> resource.create(new AccountPayload("Acme").setRequireMfa(true)))
+                .isInstanceOf(ValidationException.class);
+        assertThat(server.getRequestCount()).isZero();
+        for (boolean required : List.of(true, false)) {
+            server.enqueue(okJson(Map.of("require_mfa", required)));
+            assertThat(resource.update(new AccountPayload().setRequireMfa(required)).getRequireMfa())
+                    .isEqualTo(required);
+            var request = server.takeRequest();
+            assertThat(request.getMethod()).isEqualTo("PUT");
+            assertThat(request.getPath()).isEqualTo("/accounts/acc");
+            assertThat(request.getBody().readUtf8()).isEqualTo("{\"require_mfa\":" + required + "}");
+        }
+    }
+
+    @Test
     void get_passesExplicitAccountIdInPath() throws Exception {
         server.enqueue(okJson(Map.of("id", "other", "name", "Other Workspace")));
 
@@ -154,6 +170,20 @@ class AccountResourceTest {
 
         assertThat(stats.getFirst().getSignatureRequestsNotificationEmail()).isEqualTo(2);
         assertThat(stats.getFirst().getSignatureRequestsNotificationWhatsapp()).isEqualTo(3);
+    }
+
+    @Test
+    void logoUploadReturnsStoredMetadata() throws Exception {
+        server.enqueue(okJson(Map.of("mime_type", "image/png", "version", 3_000_000_000L,
+                "updated_at", "2026-12-15T18:59:14Z")));
+        var logo = resource.uploadLogoWithMetadata(new byte[] {1, 2}, "brand.png", "other");
+        assertThat(logo.mimeType()).isEqualTo("image/png");
+        assertThat(logo.version()).isEqualTo(3_000_000_000L);
+        assertThat(logo.updatedAt()).isEqualTo("2026-12-15T18:59:14Z");
+        var upload = server.takeRequest();
+        assertThat(upload.getMethod()).isEqualTo("POST");
+        assertThat(upload.getPath()).isEqualTo("/accounts/other/logo");
+        assertThat(upload.getBody().readUtf8()).contains("name=\"file\"; filename=\"brand.png\"", "image/png");
     }
 
     @Test

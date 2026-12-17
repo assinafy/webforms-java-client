@@ -83,7 +83,7 @@ class ExtendedOperationsTest {
                  "counts":{"pending_signature":1},"signing_urls":[{"signer_id":"signer","url":null,"embedded":true}]}
                 """);
         var payload = envelope().setMaxTotalCredits(new BigDecimal("1.25")).setReminder("weekly");
-        payload.getSigners().getFirst().setEmbedded(true);
+        payload.getSigners().getFirst().setEmbedded(true).setSignAs("Witness");
         var result = client.envelopes.create(payload, "creation-1", "other");
         RecordedRequest sent = request("POST", "/accounts/other/envelopes");
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("creation-1");
@@ -91,7 +91,7 @@ class ExtendedOperationsTest {
         assertThat(body(sent)).isEqualTo(JSON.readTree("""
                 {"name":"Agreement","max_total_credits":1.25,"reminder":"weekly",
                  "signers":[{"id":"signer","verification_method":"Email","notification_methods":["Email"],
-                             "embedded":true}],"documents":[{"id":"doc","signer_ids":["signer"]}]}
+                             "embedded":true,"sign_as":"Witness"}],"documents":[{"id":"doc","signer_ids":["signer"]}]}
                 """));
         assertThat(result.documents().getFirst().signers().getFirst().completed()).isFalse();
         assertThat(result.counts()).containsEntry("pending_signature", 1);
@@ -175,9 +175,6 @@ class ExtendedOperationsTest {
                 .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> client.envelopes.update("env", new UpdateEnvelopePayload().setName("a<b")))
                 .isInstanceOf(ValidationException.class);
-        var witness = envelope();
-        witness.getSigners().getFirst().setSignAs("Witness");
-        assertThatThrownBy(() -> client.envelopes.create(witness)).isInstanceOf(ValidationException.class);
         var ceiling = envelope().setDocuments(List.of(document().setMaxTotalCredits(java.math.BigDecimal.ONE)));
         assertThatThrownBy(() -> client.envelopes.create(ceiling)).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> client.envelopes.create(envelope(), "bad\r\nHeader: x"))
@@ -308,6 +305,43 @@ class ExtendedOperationsTest {
     }
 
     @Test
+    void scrollDeclarationIsExplicitAndUsesOnlySignerCredentials() throws Exception {
+        ok("{\"id\":\"d\",\"require_scroll_to_end\":true}");
+        var view = client.signerSelf.getSign("code", null, "require_scroll_to_end", null);
+        assertThat(view.getRequireScrollToEnd()).isTrue();
+        var read = server.takeRequest();
+        assertThat(read.getMethod()).isEqualTo("GET");
+        assertThat(read.getRequestUrl().encodedPath()).isEqualTo("/v1/sign");
+        assertThat(read.getRequestUrl().queryParameter("expand")).isEqualTo("require_scroll_to_end");
+        assertThat(read.getRequestUrl().queryParameter("signer-access-code")).isEqualTo("code");
+        assertNoWorkspaceAuth(read);
+        String path = "/documents/d/assignments/a?signer-access-code=code";
+        server.enqueue(new MockResponse().setResponseCode(400)
+                .setBody("{\"status\":400,\"code\":\"ScrollToEndRequired\",\"message\":\"Scroll first\"}"));
+        assertThatThrownBy(() -> client.assignments.signEntries("d", "a", "code", List.of()))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("ScrollToEndRequired"));
+        assertNoWorkspaceAuth(request("POST", path));
+        ok("[]");
+        client.assignments.signEntries("d", "a", "code", List.of(), true);
+        var single = server.takeRequest();
+        assertThat(single.getMethod()).isEqualTo("POST");
+        assertThat(single.getRequestUrl().encodedPath()).isEqualTo("/v1/documents/d/assignments/a");
+        assertThat(single.getBody().readUtf8()).isEqualTo("[]");
+        ok("[]");
+        client.signerSelf.signMultiple("code", List.of("d", "e"), true);
+        var multi = server.takeRequest();
+        assertThat(multi.getMethod()).isEqualTo("PUT");
+        assertThat(multi.getRequestUrl().encodedPath()).isEqualTo("/v1/signers/documents/sign-multiple");
+        for (var sent : List.of(single, multi)) {
+            assertNoWorkspaceAuth(sent);
+            assertThat(sent.getRequestUrl().queryParameter("signer-access-code")).isEqualTo("code");
+            assertThat(sent.getRequestUrl().queryParameter("scrolled_to_end")).isEqualTo("true");
+        }
+        assertThat(body(multi)).isEqualTo(JSON.readTree("{\"document_ids\":[\"d\",\"e\"]}"));
+    }
+
+    @Test
     void closedSignerViewsBrandingAndCertifiedCopyRequestsUseOnlySignerAuth() throws Exception {
         ok("{\"id\":\"doc\",\"is_signer_access_closed\":true,\"certified_copy\":{\"available\":true,"
                 + "\"notification_method\":\"Whatsapp\",\"resends_left\":1},\"envelope\":{\"id\":\"env\"}}");
@@ -359,13 +393,14 @@ class ExtendedOperationsTest {
     @Test
     void templateCreationCarriesCeilingEmbeddingAndIdempotencyKey() throws Exception {
         ok("{\"id\":\"doc\"}");
-        client.documents.createFromTemplate("template", List.of(new TemplateSigner("role", "signer").setEmbedded(true)),
+        client.documents.createFromTemplate("template", List.of(
+                new TemplateSigner("role", "signer").setEmbedded(true).setSignAs("Buyer")),
                 new CreateDocumentFromTemplateOptions().setTeamId("legal").setIdempotencyKey("template-request")
                         .setMaxTotalCredits(new BigDecimal("0.50")));
         var sent = request("POST", "/accounts/acc/templates/template/documents");
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("template-request");
         assertThat(body(sent)).isEqualTo(JSON.readTree("{\"signers\":[{\"role_id\":\"role\",\"id\":\"signer\","
-                + "\"embedded\":true}],\"team_id\":\"legal\",\"max_total_credits\":0.50}"));
+                + "\"embedded\":true,\"sign_as\":\"Buyer\"}],\"team_id\":\"legal\",\"max_total_credits\":0.50}"));
     }
 
     @Test
@@ -474,15 +509,32 @@ class ExtendedOperationsTest {
         assertThat(client.teams.moveEnvelope("e", "t").teamId()).isEqualTo("t");
         assertThat(body(request("PUT", "/accounts/acc/envelopes/e/team")))
                 .isEqualTo(JSON.readTree("{\"team_id\":\"t\"}"));
-        ok("{\"documents\":2,\"envelopes\":1}");
+        ok("{\"documents\":2,\"envelopes\":1,\"templates\":3}");
         var result = client.teams.move("t", null);
         assertThat(result.documents()).isEqualTo(2);
         assertThat(result.envelopes()).isEqualTo(1);
+        assertThat(result.templates()).isEqualTo(3);
         assertThat(body(request("PUT", base + "/t/move"))).isEqualTo(JSON.readTree("{\"team_id\":null}"));
         for (String destination : new String[]{null, "", "next"}) {
             ok("{\"deleted\":true}");
             assertThat(client.teams.delete("t", destination)).isTrue();
             request("DELETE", base + "/t" + (destination == null ? "" : "?team_id=" + destination));
+        }
+    }
+
+    @Test
+    void templateFilingUsesTheSelectedWorkspaceAndCanClearTheTeam() throws Exception {
+        assertThatThrownBy(() -> client.teams.moveTemplate("../t", "team")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.teams.moveTemplate("t", " ")).isInstanceOf(ValidationException.class);
+        ok("{\"id\":\"t\",\"team_id\":\"legal\"}");
+        assertThat(client.teams.moveTemplate("t", "legal", "other").getTeamId()).isEqualTo("legal");
+        assertThat(body(request("PUT", "/accounts/other/templates/t/team")))
+                .isEqualTo(JSON.readTree("{\"team_id\":\"legal\"}"));
+        for (String clear : new String[]{null, ""}) {
+            ok("{\"id\":\"t\",\"team_id\":null}");
+            assertThat(client.teams.moveTemplate("t", clear).getTeamId()).isNull();
+            assertThat(body(request("PUT", "/accounts/acc/templates/t/team")))
+                    .isEqualTo(JSON.readTree("{\"team_id\":null}"));
         }
     }
 

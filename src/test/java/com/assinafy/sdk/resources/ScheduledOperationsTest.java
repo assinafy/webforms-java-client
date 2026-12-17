@@ -70,12 +70,14 @@ class ScheduledOperationsTest {
         var result = client.assignments.schedule("doc", new CreateAssignmentPayload().setMethod("virtual")
                 .setSigners(List.of(SignerRef.of("signer").setSignAs("Witness").setStep(2).setEmbedded(true)))
                 .setMaxTotalCredits(new BigDecimal("0.45")).setMessage("Please sign")
-                .setExpiresAt("2027-01-02T12:00:00Z").setCopyReceivers(List.of("copy")).setReminder("daily"),
+                .setExpiresAt("2027-01-02T12:00:00Z").setCopyReceivers(List.of("copy")).setReminder("daily")
+                .setRequireScrollToEnd(true),
                 "2027-01-01T09:00:00-03:00");
         assertThat(body(request("POST", "/documents/doc/scheduled-sends"))).isEqualTo(JSON.readTree("""
                 {"method":"virtual","signers":[{"id":"signer","sign_as":"Witness","step":2,"embedded":true}],
                  "max_total_credits":0.45,"message":"Please sign","expires_at":"2027-01-02T12:00:00Z",
-                 "copy_receiver_ids":["copy"],"reminder":"daily","send_at":"2027-01-01T09:00:00-03:00"}
+                 "copy_receiver_ids":["copy"],"reminder":"daily","require_scroll_to_end":true,
+                 "send_at":"2027-01-01T09:00:00-03:00"}
                 """));
         assertThat(result.id()).isEqualTo("job");
         assertThat(result.documentIds()).containsExactly("doc");
@@ -135,7 +137,7 @@ class ScheduledOperationsTest {
         ok("{}");
         client.assignments.estimateCost("doc", payload);
         assertThat(body(request("POST", "/documents/doc/assignments/estimate-cost")).path("signers").get(0))
-                .isEqualTo(JSON.readTree("{\"sign_as\":\"Witness\"}"));
+                .isEqualTo(JSON.readTree("{\"id\":\"signer\",\"step\":2,\"sign_as\":\"Witness\"}"));
         ok("[{\"signer_id\":\"signer\",\"sign_as\":\"Witness\"}]");
         assertThat(client.assignments.signerCapacities("doc").getFirst().signAs()).isEqualTo("Witness");
         request("GET", "/documents/doc/signer-capacities");

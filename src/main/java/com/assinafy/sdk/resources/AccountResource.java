@@ -1,12 +1,13 @@
 package com.assinafy.sdk.resources;
 
-import com.assinafy.sdk.models.NotificationPolicy;
-import com.assinafy.sdk.models.AccountUsage;
-import com.assinafy.sdk.models.AccountIdentity;
 import com.assinafy.sdk.exceptions.ValidationException;
+import com.assinafy.sdk.models.AccountIdentity;
+import com.assinafy.sdk.models.AccountLogo;
 import com.assinafy.sdk.models.AccountPayload;
 import com.assinafy.sdk.models.AccountTheme;
+import com.assinafy.sdk.models.AccountUsage;
 import com.assinafy.sdk.models.DocumentStatsRow;
+import com.assinafy.sdk.models.NotificationPolicy;
 import com.assinafy.sdk.models.WorkspaceAccount;
 import com.fasterxml.jackson.core.type.TypeReference;
 import okhttp3.MediaType;
@@ -165,6 +166,17 @@ public final class AccountResource extends BaseResource {
      * @param accountId account override, or {@code null} for the client default
      */
     public void uploadLogo(byte[] bytes, String fileName, String accountId) {
+        uploadLogoWithMetadata(bytes, fileName, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{accountId}/logo} with the image in multipart field {@code file}.
+     * @param bytes required image bytes
+     * @param fileName source filename used to infer the content type
+     * @param accountId workspace override or null
+     * @return stored logo metadata, or null for a response without data
+     */
+    public AccountLogo uploadLogoWithMetadata(byte[] bytes, String fileName, String accountId) {
         if (bytes == null || bytes.length == 0) throw new ValidationException("Logo bytes are required");
         if (fileName == null || fileName.isBlank()) throw new ValidationException("Logo file name is required");
         String guessedType = URLConnection.guessContentTypeFromName(fileName);
@@ -173,7 +185,17 @@ public final class AccountResource extends BaseResource {
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("file", fileName, RequestBody.create(bytes, type))
                 .build();
-        httpPost(accountPath(accountId) + "/logo", multipart, Object.class);
+        return httpPost(accountPath(accountId) + "/logo", multipart, AccountLogo.class);
+    }
+
+    /**
+     * {@code POST /accounts/{accountId}/logo} in the default workspace.
+     * @param bytes required image bytes
+     * @param fileName source filename used to infer the content type
+     * @return stored logo metadata, or null for a response without data
+     */
+    public AccountLogo uploadLogoWithMetadata(byte[] bytes, String fileName) {
+        return uploadLogoWithMetadata(bytes, fileName, null);
     }
 
     /**
@@ -227,9 +249,9 @@ public final class AccountResource extends BaseResource {
      */
     public List<DocumentStatsRow> stats() { return stats(null, null); }
 
-    private void validatePayload(AccountPayload payload, boolean requireName) {
+    private void validatePayload(AccountPayload payload, boolean creating) {
         if (payload == null) throw new ValidationException("Account payload is required");
-        if (requireName && (payload.getName() == null || payload.getName().isBlank())) {
+        if (creating && (payload.getName() == null || payload.getName().isBlank())) {
             throw new ValidationException("Account name is required");
         }
         if (payload.getName() != null && payload.getName().isBlank()) {
@@ -239,7 +261,10 @@ public final class AccountResource extends BaseResource {
         if (sender != null && !"User".equals(sender) && !"Account".equals(sender)) {
             throw new ValidationException("Notification sender type must be 'User' or 'Account'");
         }
-        if (!requireName && payload.getName() == null && sender == null) {
+        if (creating && payload.getRequireMfa() != null) {
+            throw new ValidationException("require_mfa is only available on account updates");
+        }
+        if (!creating && payload.getName() == null && sender == null && payload.getRequireMfa() == null) {
             throw new ValidationException("At least one account attribute is required");
         }
     }

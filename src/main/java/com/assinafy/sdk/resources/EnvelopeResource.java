@@ -358,9 +358,6 @@ public final class EnvelopeResource extends BaseResource {
             validateSignerMethods(signer.getVerificationMethod(), signer.getNotificationMethods(),
                     signer.getEmbedded());
             if (signer.getStep() != null) throw new ValidationException("Envelope signers do not have steps");
-            if (signer.getSignAs() != null) {
-                throw new ValidationException("sign_as applies to assignments, not envelope signers");
-            }
         }
         Set<String> assigned = new HashSet<>();
         for (EnvelopeDocumentPayload document : payload.getDocuments()) {

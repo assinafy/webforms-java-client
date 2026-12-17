@@ -948,6 +948,14 @@ public abstract class BaseResource {
         return Map.of(SIGNER_ACCESS_CODE, signerAccessCode);
     }
 
+    Map<String, String> signingQuery(String signerAccessCode, boolean scrolledToEnd) {
+        Map<String, String> credentials = signerAccessCodeQuery(signerAccessCode);
+        if (!scrolledToEnd) return credentials;
+        Map<String, String> query = new HashMap<>(credentials);
+        query.put("scrolled_to_end", "true");
+        return query;
+    }
+
     /**
      * Builds string query parameters from alternating keys and values, omitting null values.
      *

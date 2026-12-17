@@ -18,12 +18,12 @@ The SDK requires Java 25+, Maven 3.9.16+ when using Maven, and TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.15.0</version>
+    <version>2.16.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.15.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.16.0'
 ```
 
 Use [GitHub Packages](docs/INSTALLATION.md#github-packages) if this version is unavailable on Maven Central.
@@ -45,7 +45,7 @@ AssinafyClient client = new AssinafyClient(new AssinafyClientOptions()
 
 API keys are preferred over bearer tokens when both are set. `maxRetries` applies only to safe reads that
 receive 429/503; uploads and every mutation are sent once. The production base URL is
-`https://api.assinafy.com.br/v1`. Binary endpoints return `byte[]`; list endpoints return
+`https://api.assinafy.com.br/v1`. Binary endpoints return `byte[]`; paginated endpoints return
 `PaginatedResult<T>`; other JSON endpoints unwrap the API envelope into typed models. `ApiException` exposes
 API, OAuth, retry, and rate-limit details.
 
@@ -87,7 +87,7 @@ Supported verification/notification pairs are:
 | `Email` | `Email` | Default, one-time code |
 | `Whatsapp` | `Whatsapp` | Paid-plan notification channel |
 | `IdDocumentFaceMatchBasic` | `Email` or `Whatsapp` | Feature enabled, signer CPF, explicit biometric consent |
-| `DigitalCertificate` | `Email` or `Whatsapp` | Feature enabled, CPF/CNPJ, `virtual`, signer alone in its step |
+| `DigitalCertificate` | `Email` or `Whatsapp` | Feature enabled, CPF, `virtual`, signer alone in its step |
 
 DigitalCertificate supports the signer's ICP-Brasil A1/A3 certificate through the browser Web PKI flow and
 produces a qualified PAdES artifact. Biometric `InReview` allows signing but holds certification until the
@@ -101,11 +101,15 @@ consent to the terms from the signer. Submit only after the signer confirms thei
 client.signerSelf.verifyEmail(codeEnteredBySigner, signerAccessCode);
 client.signerSelf.confirmSignerData(document.getId(), signerAccessCode,
     new ConfirmSignerDataPayload().setEmail(signer.getEmail()).setHasAcceptedTerms(termsAccepted));
-DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode);
-if (termsAccepted && signerConfirmed) {
-    client.assignments.signEntries(signingView.getId(), assignment.getId(), signerAccessCode, List.of());
+DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode, null, "require_scroll_to_end", null);
+boolean mustScroll = Boolean.TRUE.equals(signingView.getRequireScrollToEnd());
+if (termsAccepted && signerConfirmed && (!mustScroll || reachedEnd)) {
+    client.assignments.signEntries(signingView.getId(), assignment.getId(), signerAccessCode, List.of(), reachedEnd);
 }
 ```
+
+Use `request.setRequireScrollToEnd(true)` before creation to require scrolling. Set `reachedEnd` only when
+the signing page observes the signer reach the end of this document.
 
 For `collect`, upload both signature and initials with `uploadSignature`. Submit [choice text and checkbox
 booleans](docs/EXAMPLES.md#field-definitions) with the other field values. For biometrics, check `getIdentityVerification` and obtain explicit consent
@@ -120,6 +124,7 @@ if ("certificated".equals(current.getStatus())) {
 ```
 
 To restrict visibility from upload, pass `teamId` and the account override to `documents.upload`.
+New documents inherit the template’s team. Use `teams.moveTemplate` to change it for future documents.
 See [teams, workspace identity and access](docs/EXAMPLES.md#teams-and-workspace-identity).
 
 ## Envelopes and embedded signing
@@ -188,9 +193,7 @@ client.oauth.revoke("client-id", clientSecret, renewed.getRefreshToken(), "refre
 docker compose run --rm test
 ```
 
-The build enforces Java 25, compiler warnings as errors, unit tests, and release-profile Javadoc doclint. Live
-sandbox tests require the environment variables in [Installation](docs/INSTALLATION.md#building-and-sandbox-tests);
-they never target production.
+The build checks compiler warnings and Javadoc. See [test setup](docs/INSTALLATION.md).
 
 - [Changelog](CHANGELOG.md) — released behavior
 - [License](LICENSE) — MIT

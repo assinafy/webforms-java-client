@@ -22,6 +22,9 @@ public final class TemplateListItem {
     @JsonProperty("account_id")
     private String accountId;
 
+    @JsonProperty("team_id")
+    private String teamId;
+
     @JsonProperty("created_at")
     private String createdAt;
 
@@ -37,6 +40,18 @@ public final class TemplateListItem {
 
     /** Creates an empty template summary for JSON deserialization. */
     public TemplateListItem() {}
+
+    /**
+     * Returns the team inherited by documents generated from this template.
+     * @return team identifier, or null for a workspace template
+     */
+    public String getTeamId() { return teamId; }
+
+    /**
+     * Sets the template's team.
+     * @param teamId team identifier, or null for a workspace template
+     */
+    public void setTeamId(String teamId) { this.teamId = teamId; }
 
     /**
      * Returns template identifier.

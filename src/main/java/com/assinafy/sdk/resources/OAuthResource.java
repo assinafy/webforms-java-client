@@ -219,9 +219,12 @@ public final class OAuthResource extends BaseResource {
         addIfPresent(body, "client_secret", clientSecret);
         body.add("resource", resourceIndicator(resource));
         OAuthTokens tokens = httpPost("/oauth/token", body.build(), OAuthTokens.class);
+        return requireAccessToken(tokens);
+    }
+
+    private static OAuthTokens requireAccessToken(OAuthTokens tokens) {
         if (tokens == null || tokens.getAccessToken() == null || tokens.getAccessToken().isBlank()) {
-            throw new ValidationException("The token endpoint returned no access token; the authorization code "
-                    + "is spent, so start a new authorization");
+            throw new ValidationException("The token endpoint returned no access token. Ask the user to reconnect.");
         }
         return tokens;
     }
@@ -246,9 +249,8 @@ public final class OAuthResource extends BaseResource {
      * @param clientSecret secret of a confidential application, or {@code null} for a public one
      * @param refreshToken required current refresh token
      * @return the issued token set, whose refresh token differs from the one sent
-     * @throws ValidationException when a required field is absent, or a successful response carries no new
-     *         refresh token (missing, blank, or the one sent); the token sent may already be retired, so ask the
-     *         user to reconnect
+     * @throws ValidationException when a required field is absent or the response lacks an access token
+     *         or a rotated refresh token. Reconnect if the token sent may already be retired.
      */
     public OAuthTokens refreshToken(String clientId, String clientSecret, String refreshToken) {
         requireValue(clientId, "Client ID");
@@ -267,7 +269,7 @@ public final class OAuthResource extends BaseResource {
             throw new ValidationException("The token endpoint returned no new refresh token, and the one sent may "
                     + "already be retired; ask the user to reconnect");
         }
-        return tokens;
+        return requireAccessToken(tokens);
     }
 
     /**

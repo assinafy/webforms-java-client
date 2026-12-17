@@ -5,7 +5,7 @@ operation matrix and centralized request/response payload definitions.
 
 ## Response envelope
 
-Every JSON Assinafy API response is wrapped in a JSON envelope:
+Outside OAuth, the API wraps JSON responses in an envelope.
 
 ```json
 { "status": 200, "message": "", "data": { "id": "document-id" } }
@@ -15,10 +15,10 @@ Every JSON Assinafy API response is wrapped in a JSON envelope:
   even when the HTTP status is 200.
 - `message` — a human-readable message (populated on errors).
 - `data` — the payload. The SDK unwraps `data` and returns it as the typed model; the examples below show the
-  contents of `data` only. List endpoints additionally read `X-Pagination-*` response headers into
+  contents of `data` only. Paginated endpoints also read `X-Pagination-*` response headers into
   `PaginatedResult.getMeta()`.
 - Logo, document artifact, thumbnail, page-image, and signature-image downloads are raw binary responses;
-  those methods return `byte[]` and do not parse an envelope.
+  those methods reject API errors before returning `byte[]`.
 
 Error envelope example (raised as `ApiException`, `getStatusCode() == 401`):
 
@@ -108,12 +108,27 @@ DocumentDetails generated = client.documents.createFromTemplate(templateId,
     List.of(new TemplateSigner(roleId, signerId)), new CreateDocumentFromTemplateOptions().setTeamId(teamId));
 DocumentDetails filed = client.teams.moveDocument(documentId, teamId);
 DocumentEnvelope grouped = client.teams.moveEnvelope(envelopeId, teamId);
+TemplateDetails movedTemplate = client.teams.moveTemplate(templateId, teamId);
 ```
 
 Multipart upload takes `file` and `team_id`. Template generation sends
 `{"signers":[{"role_id":"role","id":"signer"}],"team_id":"legal"}`. Each move sends `{"team_id":"legal"}`.
 The [document](API_REFERENCE.md#response-payload-catalog) and
 [envelope](API_REFERENCE.md#complete-request-and-response-fields) responses include `team_id`.
+`PUT /accounts/{accountId}/templates/{templateId}/team` returns the updated template. For example,
+the following response has no page or role expansion.
+
+```json
+{
+  "resource":"template", "id":"template-id", "team_id":"legal", "name":"Agreement",
+  "document_name":"Agreement.pdf", "message":null, "status":"Ready",
+  "pages":[], "roles":[], "tags":[], "default_document_tags":[],
+  "created_at":"2026-12-01T10:00:00Z", "updated_at":"2026-12-17T10:00:00Z"
+}
+```
+
+Read `getTeamId()` on list items and details. Future documents inherit the template's team, so omit
+`setTeamId` or name that same team. Documents already generated retain their existing visibility.
 For an owner, moving to null sends `{"team_id":null}` and restores workspace visibility.
 
 ```java
@@ -122,7 +137,7 @@ Team remaining = client.teams.removeMember(teamId, userId);
 boolean deleted = client.teams.delete(teamId, null);
 ```
 
-Bulk move sends `{"team_id":"archive"}` and returns counts such as `{"documents":3,"envelopes":1}`.
+Bulk move sends `{"team_id":"archive"}` and returns counts such as `{"documents":3,"envelopes":1,"templates":2}`.
 Removing a member takes no body and returns the team with updated `member_ids`. Deletion takes no body
 and returns `{"deleted":true}`. Pass null to protect nonempty teams, another team ID to transfer contents,
 or `""` to send `?team_id=` and release everything to the workspace.
@@ -174,7 +189,7 @@ WorkspaceAccount renamed = client.accounts.update(                             /
     new AccountPayload().setName("Legal"));
 
 AccountTheme theme = client.accounts.getTheme();                               // GET .../theme
-client.accounts.uploadLogo(pngBytes, "logo.png");                             // POST .../logo
+AccountLogo stored = client.accounts.uploadLogoWithMetadata(pngBytes, "logo.png");
 byte[] logo = client.accounts.downloadLogo();                                  // GET .../logo
 client.accounts.deleteLogo();                                                  // DELETE .../logo
 
@@ -192,8 +207,26 @@ List<DocumentStatsRow> crossAccount = client.users.stats(Map.of("granularity", "
 client.accounts.delete(false, created.getId());
 ```
 
-Account create/update sends `{"name": string?, "notification_sender_type": "User"|"Account"?}`. Account and
-user stats return `DocumentStatsRow[]`; each row contains `period`, `documents_uploaded`, `documents_sent`,
+Upload a logo once with `POST /accounts/{accountId}/logo`, using multipart field `file`.
+`uploadLogoWithMetadata` returns the following data. Use `uploadLogo` when you do not need the result.
+
+```json
+{"mime_type":"image/png","version":1797361154,"updated_at":"2026-12-15T18:59:14Z"}
+```
+
+Account creation requires `name`. Both creation and update accept `notification_sender_type` (`User` or
+`Account`). To require MFA for members in Assinafy apps, the owner first enables MFA on their own login.
+
+```java
+WorkspaceAccount workspace = client.accounts.update(new AccountPayload().setRequireMfa(true));
+Boolean policy = workspace.getRequireMfa();
+```
+
+The PUT sends `{"require_mfa":true}` and returns the full
+[workspace account](API_REFERENCE.md#response-payload-catalog) with `require_mfa: true`. False disables
+the policy. Omit the setter for unrelated updates.
+
+Account and user stats return `DocumentStatsRow[]`; each row contains `period`, `documents_uploaded`, `documents_sent`,
 `signature_requests`, `signature_requests_notification_email`,
 `signature_requests_notification_whatsapp`, optional `signature_requests_notification_bypass`,
 `signature_requests_verification_email`, `signature_requests_verification_whatsapp`,
@@ -323,7 +356,9 @@ grant_type=refresh_token
 ```
 
 Public apps omit `client_secret`. The response has the same token fields as the authorization-code
-response above, including a new `refresh_token`; persist it before using the returned access token.
+response above, including a new `refresh_token`. Save both tokens atomically before using the access token.
+A blank or missing access token or a missing, blank or unchanged refresh token raises `ValidationException`.
+Reconnect instead of replaying the old token.
 
 
 ```java
@@ -407,7 +442,7 @@ The metadata request has no body and requires no credentials. Its complete flat 
   "authorization_servers": ["https://auth.assinafy.com.br"],
   "scopes_supported": [
     "documents:read", "documents:write", "templates:read", "templates:write",
-    "account:read", "webhooks:write", "openid", "profile", "email"
+    "account:read", "webhooks:write", "teams:read", "teams:write", "openid", "profile", "email"
   ],
   "bearer_methods_supported": ["header"]
 }
@@ -849,6 +884,32 @@ Response `data` (abridged — note per-signer `step`, `notified`, `notification_
 }
 ```
 
+### One contact in two capacities
+
+Use one exact contact ID with two different explicit labels. Keep steps, verification, notification
+and embedding identical. Estimate and create with the same signer list.
+
+```java
+var roles = List.of(SignerRef.of(signerId).setSignAs("Sign"), SignerRef.of(signerId).setSignAs("Witness"));
+var request = new CreateAssignmentPayload().setMethod("virtual").setSigners(roles);
+CostEstimate estimate = client.assignments.estimateCost(documentId, request);
+if (Boolean.TRUE.equals(estimate.getHasSufficientResources())) {
+    Assignment created = client.assignments.create(documentId, request);
+    List<SignerCapacity> labels = client.assignments.signerCapacities(documentId);
+}
+```
+
+Both requests send the following body.
+
+```json
+{"method":"virtual","signers":[{"id":"contact","sign_as":"Sign"},{"id":"contact","sign_as":"Witness"}]}
+```
+
+The estimate prices one contact. The assignment has one signer and two virtual items. The capacity lookup
+returns `[{"signer_id":"contact","sign_as":"Sign"},{"signer_id":"contact","sign_as":"Witness"}]`.
+For collect, give each capacity at least one field. Pass the corresponding label as the fourth argument
+of `new CollectFieldPlacement(signerId, fieldId, settings, "Witness")`.
+
 ### List — `GET /assignments`
 
 ```java
@@ -870,7 +931,7 @@ if (!cost.getHasSufficientResources()) {
 ```
 
 For a qualified ICP-Brasil signature, use `DigitalCertificate` with `method: "virtual"` after storing the
-signer's CPF/CNPJ in `government_id`. That signer must be alone in its signing step and the account must have
+signer's CPF in `government_id`. That signer must be alone in its signing step and the account must have
 the feature enabled:
 
 ```java
@@ -946,6 +1007,28 @@ client.assignments.signEntries(documentId, assignmentId, signerAccessCode, List.
 > To fetch the assignment as a signer, use `client.signerSelf.getSign(signerAccessCode)` (`GET /sign`), which
 > returns a `DocumentDetails` whose `getAssignment()` / `getCurrentSigner()` carry the assignment view. (There
 > is no standalone `GET /documents/{id}/assignments/{id}` endpoint.)
+
+### Require scrolling before signing
+
+Set `request.setRequireScrollToEnd(true)` before `assignments.create` or `assignments.schedule`. The
+assignment body gains `"require_scroll_to_end":true`. After verifying the signer and confirming terms,
+request the flag with `GET /sign?expand=require_scroll_to_end` using the signer code. The open
+[signing view](API_REFERENCE.md#response-payload-catalog) includes `require_scroll_to_end`.
+
+```java
+DocumentDetails view = client.signerSelf.getSign(signerAccessCode, null, "require_scroll_to_end", null);
+boolean required = Boolean.TRUE.equals(view.getRequireScrollToEnd());
+if (signerConfirmed && (!required || reachedEnd)) {
+    client.assignments.signEntries(view.getId(), view.getAssignment().getId(), signerAccessCode,
+            List.of(), reachedEnd);
+}
+```
+
+Set `reachedEnd` from the viewer's scroll event for the current document. True adds `scrolled_to_end=true`
+to the query and leaves the virtual body `[]` or collect array unchanged. For multiple virtual documents,
+`signerSelf.signMultiple(code, ids, allReachedEnd)` sends `{"document_ids":["d1","d2"]}`. Only pass true
+if the signer reached the end of every document. Both calls return void. A missing required declaration
+raises `ApiException` with HTTP 400 and code `ScrollToEndRequired`.
 
 ## Biometric identity verification
 
@@ -1303,14 +1386,15 @@ client.assignments.sign(documentId, assignmentId, signerAccessCode, List.of(
 ## Templates
 
 ```java
-PaginatedResult<TemplateListItem> templates = client.templates.list(Map.of("search", "NDA")); // GET .../templates
+PaginatedResult<TemplateListItem> templates = client.templates.list(Map.of(
+    "search", "NDA", "status", "Ready", "tags", "legal,hr", "sort", "-updated_at"));
 TemplateDetails template = client.templates.get(templateId);                  // GET .../templates/{id}
 TemplateRole firstRole = template.getRoles().get(0);
 
 // Create a document from a template — POST /accounts/{id}/templates/{tid}/documents
 DocumentDetails doc = client.documents.createFromTemplate(
     templateId,
-    List.of(new TemplateSigner(firstRole.getId(), signerId)
+    List.of(new TemplateSigner(firstRole.getId(), signerId).setSignAs("Buyer")
         .setVerificationMethod("Email").setNotificationMethods(List.of("Email")).setStep(1)),
     new CreateDocumentFromTemplateOptions()
         .setName("NDA - John Doe")
@@ -1319,7 +1403,7 @@ DocumentDetails doc = client.documents.createFromTemplate(
 
 // Estimate cost — POST /accounts/{id}/templates/{tid}/documents/estimate-cost  (typed CostEstimate)
 CostEstimate cost = client.documents.estimateCostFromTemplate(
-    templateId, List.of(new TemplateSigner(firstRole.getId(), signerId)));
+    templateId, List.of(new TemplateSigner(firstRole.getId()).setSignAs("Buyer")));
 
 // Without an ID, the account signer is found or created by email.
 DocumentDetails createdByEmail = client.documents.createFromTemplate(templateId,
@@ -1329,9 +1413,9 @@ DocumentDetails createdByEmail = client.documents.createFromTemplate(templateId,
 ```
 
 Template calls do not carry the assignment method; the server derives it from placed fields and rejects a
-certificate signer whose role has placed fields. Both creation and estimation reject a certificate signer
-that shares its signing step with another signer, using
-`AssignmentResource.DIGITAL_CERTIFICATE_REQUIRES_EXCLUSIVE_STEP`.
+certificate signer whose role has placed fields. The server enforces certificate-exclusive steps on creation.
+Template estimates send the role, capacity and any supplied verification and notification methods.
+Omit contact details and steps when estimating.
 
 The `createFromTemplate` request body:
 
@@ -1339,7 +1423,7 @@ The `createFromTemplate` request body:
 {
   "signers": [
     { "role_id": "<role>", "id": "<signer>", "verification_method": "Email",
-      "notification_methods": ["Email"], "step": 1 },
+      "notification_methods": ["Email"], "step": 1, "sign_as": "Buyer" },
     { "role_id": "<other-role>", "email": "signer@example.com", "name": "Example Signer",
       "whatsapp_phone_number": "+5548999990000" }
   ],
@@ -1478,7 +1562,7 @@ CreateEnvelopePayload payload = new CreateEnvelopePayload()
     .setName("Service agreement").setMessage("Please sign the agreement and annex.")
     .setReminder("weekly")
     .setMaxTotalCredits(new BigDecimal("2.50"))
-    .setSigners(List.of(SignerRef.of("signer-a").setVerificationMethod("Email")
+    .setSigners(List.of(SignerRef.of("signer-a").setSignAs("Buyer").setVerificationMethod("Email")
         .setNotificationMethods(List.of("Email"))))
     .setDocuments(List.of(
         new EnvelopeDocumentPayload().setId("doc-a").setSignerIds(List.of("signer-a"))
@@ -1502,7 +1586,7 @@ The SDK does not automatically retry a mutation, even when a key is supplied.
   "reminder": "weekly",
   "max_total_credits": 2.50,
   "signers": [{
-    "id": "signer-a", "verification_method": "Email", "notification_methods": ["Email"]
+    "id": "signer-a", "sign_as": "Buyer", "verification_method": "Email", "notification_methods": ["Email"]
   }],
   "documents": [
     {"id": "doc-a", "method": "virtual", "signer_ids": ["signer-a"], "expires_at": "2026-12-31T23:59:59Z"},
@@ -1731,7 +1815,7 @@ null payload/origin and no secret. Inspect the attempt's delivery result before 
 
 ## Scheduled sends and observers
 
-Scheduling stores the complete create request without sending now. Use whole-second, timezone-qualified
+New schedules require an active paid plan or contract. Scheduling stores the create request without sending now. Use whole-second, timezone-qualified
 `send_at` between one hour and ninety days from now; expiration must be at least two hours after that.
 The server sends due jobs within its five-minute processing interval. These routes require `documents:write`
 for OAuth, including listing. See the [complete schemas](API_REFERENCE.md#scheduled-sends-watchers-and-delivery-history).

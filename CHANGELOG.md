@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-17
+
+### Added
+- Move templates between teams, read their team IDs and get template counts from bulk moves.
+- Read and update the workspace MFA requirement.
+- Get the stored MIME type, file version and update time with `accounts.uploadLogoWithMetadata`.
+- Require scrolling for immediate or scheduled assignments and submit a scroll declaration when signing
+  one or several documents.
+- Set signing capacities on envelope signers, template roles and collect fields for a contact in two capacities.
+
+### Fixed
+- Preserve signer IDs, steps and embedding in assignment estimates so one contact signing in two
+  capacities is priced once.
+- Reject OAuth refresh responses that omit the access token even when the refresh token rotates.
+
+### Changed
+- Update Jackson Core and Databind to 2.21.10.
+
 ## [2.15.0] - 2026-12-14
 
 ### Added

@@ -16,11 +16,12 @@ import com.assinafy.sdk.models.WhatsappNotification;
 import com.fasterxml.jackson.core.type.TypeReference;
 import okhttp3.OkHttpClient;
 
-import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Client for account-wide assignment lists and document-scoped assignment operations. */
 public final class AssignmentResource extends BaseResource {
@@ -89,7 +90,8 @@ public final class AssignmentResource extends BaseResource {
      * {@code {"method": "virtual"|"collect", "signers": [{"id", "verification_method":
      * "Email"|"Whatsapp"|"DigitalCertificate"|"IdDocumentFaceMatchBasic",
      * "notification_methods": ["Email"|"Whatsapp"], "step", "sign_as", "embedded"}],
-     * "entries", "message", "expires_at", "copy_receiver_ids", "reminder", "max_total_credits"}}. Each signer
+     * "entries", "message", "expires_at", "copy_receiver_ids", "reminder", "require_scroll_to_end",
+     * "max_total_credits"}}. Each signer
      * {@code id} is required; {@code method} defaults to virtual and {@code collect} also requires
      * {@code entries}. For collect creation the API can infer signers from the placed fields.
      * Response {@code data}: the {@link Assignment}.
@@ -137,9 +139,9 @@ public final class AssignmentResource extends BaseResource {
 
     /**
      * {@code POST /documents/{documentId}/assignments/estimate-cost} — estimate the credit cost of an
-     * assignment without creating it. Request body: {@code {"method", "signers": [{"verification_method",
-     * "notification_methods", "sign_as"}], "entries"}} — signer IDs, steps, message, expiration, and copy receivers are
-     * not part of an estimate and are not sent. Inspect {@link CostEstimate#getHasSufficientResources()} and
+     * assignment without creating it. Each signer can supply {@code id}, {@code step}, {@code embedded},
+     * {@code sign_as}, {@code verification_method} and {@code notification_methods}. Include IDs to price
+     * a signer in two capacities once. Inspect {@link CostEstimate#getHasSufficientResources()} and
      * {@link CostEstimate#getBlockingReason()} before creating.
      *
      * @param documentId required document identifier
@@ -167,8 +169,21 @@ public final class AssignmentResource extends BaseResource {
      * @param entries collect-field values, or an empty list / {@code null} for a virtual assignment
      */
     public void sign(String documentId, String assignmentId, String signerAccessCode, List<?> entries) {
+        sign(documentId, assignmentId, signerAccessCode, entries, false);
+    }
+
+    /**
+     * {@code POST /documents/{documentId}/assignments/{assignmentId}} with an optional scroll declaration.
+     * @param documentId document identifier
+     * @param assignmentId assignment identifier
+     * @param signerAccessCode signer credential
+     * @param entries collect values, or null or empty for a virtual assignment
+     * @param scrolledToEnd true only if the signing page observed the signer reach the document's end
+     */
+    public void sign(String documentId, String assignmentId, String signerAccessCode, List<?> entries,
+            boolean scrolledToEnd) {
         httpPostVoid(assignmentPath(documentId, assignmentId),
-                entries != null ? entries : List.of(), signerAccessCodeQuery(signerAccessCode));
+                entries != null ? entries : List.of(), signingQuery(signerAccessCode, scrolledToEnd));
     }
 
     /**
@@ -182,7 +197,20 @@ public final class AssignmentResource extends BaseResource {
      */
     public void signEntries(String documentId, String assignmentId, String signerAccessCode,
             List<AssignmentSignEntry> entries) {
-        sign(documentId, assignmentId, signerAccessCode, entries);
+        sign(documentId, assignmentId, signerAccessCode, entries, false);
+    }
+
+    /**
+     * {@code POST /documents/{documentId}/assignments/{assignmentId}} with typed entries and a scroll declaration.
+     * @param documentId document identifier
+     * @param assignmentId assignment identifier
+     * @param signerAccessCode signer credential
+     * @param entries collect values, or empty for a virtual assignment
+     * @param scrolledToEnd true only if the signer reached the end
+     */
+    public void signEntries(String documentId, String assignmentId, String signerAccessCode,
+            List<AssignmentSignEntry> entries, boolean scrolledToEnd) {
+        sign(documentId, assignmentId, signerAccessCode, entries, scrolledToEnd);
     }
 
     /**
@@ -352,21 +380,21 @@ public final class AssignmentResource extends BaseResource {
             throw new ValidationException("At least one signer is required");
         }
 
-        List<Map<String, Object>> normalisedSigners = new ArrayList<>();
         for (SignerRef ref : signerRefs) {
-            normalisedSigners.add(normaliseSignerRef(ref, estimate));
+            if (ref == null) throw new ValidationException("Signer references cannot be null");
+            if (!estimate && (ref.getId() == null || ref.getId().isBlank())) {
+                throw new ValidationException("Invalid signer reference: ID is required for this operation");
+            }
+            validateSignerMethods(ref.getVerificationMethod(), ref.getNotificationMethods(), ref.getEmbedded());
+            if (!"virtual".equals(method) && "DigitalCertificate".equals(ref.getVerificationMethod())) {
+                throw digitalCertificateRequiresVirtualMethod(method);
+            }
         }
-        if (!estimate) {
-            validateDigitalCertificateSteps(signerRefs);
-        }
-        if (!"virtual".equals(method) && normalisedSigners.stream()
-                .anyMatch(signer -> "DigitalCertificate".equals(signer.get("verification_method")))) {
-            throw digitalCertificateRequiresVirtualMethod(method);
-        }
+        if (!estimate) validateDigitalCertificateSteps(signerRefs);
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("method", method);
-        if (!normalisedSigners.isEmpty()) body.put("signers", normalisedSigners);
+        if (!signerRefs.isEmpty()) body.put("signers", signerRefs);
         if (!estimate) {
             if (payload.getMaxTotalCredits() != null) {
                 validateCreditCeiling(payload.getMaxTotalCredits());
@@ -378,42 +406,14 @@ public final class AssignmentResource extends BaseResource {
                 body.put("copy_receiver_ids", payload.getCopyReceivers());
             }
             if (payload.getReminder() != null) body.put("reminder", payload.getReminder());
+            if (payload.getRequireScrollToEnd() != null) {
+                body.put("require_scroll_to_end", payload.getRequireScrollToEnd());
+            }
         }
         if (payload.getEntries() != null && !payload.getEntries().isEmpty()) {
             body.put("entries", payload.getEntries());
         }
         return body;
-    }
-
-    /**
-     * Builds one wire signer. Creation includes identity, channels, capacity, embedding and step;
-     * estimates include only {@code verification_method}, {@code notification_methods} and {@code sign_as}.
-     */
-    private static Map<String, Object> normaliseSignerRef(SignerRef ref, boolean estimate) {
-        if (ref == null) {
-            throw new ValidationException("Signer references cannot be null");
-        }
-        validateSignerMethods(ref.getVerificationMethod(), ref.getNotificationMethods(), ref.getEmbedded());
-        String id = ref.getId();
-        Map<String, Object> result = new LinkedHashMap<>();
-        if (!estimate) {
-            if (id == null || id.isBlank()) {
-                throw new ValidationException("Invalid signer reference: ID is required for this operation");
-            }
-            result.put("id", id);
-        }
-        if (ref.getVerificationMethod() != null) {
-            result.put("verification_method", ref.getVerificationMethod());
-        }
-        if (ref.getSignAs() != null) result.put("sign_as", ref.getSignAs());
-        if (ref.getNotificationMethods() != null && !ref.getNotificationMethods().isEmpty()) {
-            result.put("notification_methods", ref.getNotificationMethods());
-        }
-        if (!estimate && ref.getEmbedded() != null) result.put("embedded", ref.getEmbedded());
-        if (!estimate && ref.getStep() != null) {
-            result.put("step", ref.getStep());
-        }
-        return result;
     }
 
     static ValidationException digitalCertificateRequiresVirtualMethod(String method) {
@@ -424,14 +424,15 @@ public final class AssignmentResource extends BaseResource {
     }
 
     private static void validateDigitalCertificateSteps(List<SignerRef> signers) {
-        Map<Integer, Integer> stepSizes = new HashMap<>();
+        Map<Integer, Set<String>> stepSigners = new HashMap<>();
         for (SignerRef signer : signers) {
             int signerStep = signer.getStep() != null ? signer.getStep() : 1;
-            stepSizes.merge(signerStep, 1, Integer::sum);
+            stepSigners.computeIfAbsent(signerStep, key -> new HashSet<>()).add(signer.getId());
         }
         for (SignerRef signer : signers) {
             int signerStep = signer.getStep() != null ? signer.getStep() : 1;
-            if ("DigitalCertificate".equals(signer.getVerificationMethod()) && stepSizes.get(signerStep) > 1) {
+            if ("DigitalCertificate".equals(signer.getVerificationMethod())
+                    && stepSigners.get(signerStep).size() > 1) {
                 Map<String, Object> errors = new LinkedHashMap<>();
                 errors.put("code", DIGITAL_CERTIFICATE_REQUIRES_EXCLUSIVE_STEP);
                 errors.put("step", signerStep);

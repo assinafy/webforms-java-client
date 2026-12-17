@@ -605,11 +605,10 @@ public final class DocumentResource extends BaseResource {
             String accountId) {
         String tmplId = requireId(templateId, "Template ID");
         validateTemplateSigners(signers, false);
-        // The estimate prices roles and channels only: each item is {role_id, verification_method,
-        // notification_methods}; signer IDs and steps belong to document creation.
         List<Map<String, Object>> priced = signers.stream().map(signer -> {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("role_id", signer.getRoleId());
+            if (signer.getSignAs() != null) item.put("sign_as", signer.getSignAs());
             if (signer.getVerificationMethod() != null) {
                 item.put("verification_method", signer.getVerificationMethod());
             }

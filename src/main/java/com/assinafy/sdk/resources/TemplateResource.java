@@ -23,9 +23,9 @@ public final class TemplateResource extends BaseResource {
 
     /**
      * {@code GET /accounts/{account_id}/templates} — list the workspace's templates. Supports the documented
-     * {@code search} query parameter plus pagination.
+     * {@code search}, comma-separated {@code status} and {@code tags}, {@code sort} and pagination.
      *
-     * @param params optional search and pagination values
+     * @param params optional filters, ordering and pagination
      * @param accountId account override, or {@code null} for the client default
      * @return template page
      */
@@ -38,7 +38,7 @@ public final class TemplateResource extends BaseResource {
      * {@code GET /accounts/{account_id}/templates}.
      * Returns default account's template page.
      *
-     * @param params optional search and pagination values
+     * @param params optional filters, ordering and pagination
      * @return default account's template page
      */
     public PaginatedResult<TemplateListItem> list(Map<String, String> params) {

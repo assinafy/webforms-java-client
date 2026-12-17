@@ -18,12 +18,12 @@ O SDK exige Java 25+, Maven 3.9.16+ quando usado com Maven e TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.15.0</version>
+    <version>2.16.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.15.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.16.0'
 ```
 
 Se a versão não estiver no Maven Central, use o [GitHub Packages](docs/INSTALLATION.md#github-packages).
@@ -45,7 +45,7 @@ AssinafyClient client = new AssinafyClient(new AssinafyClientOptions()
 
 Quando ambos existem, a chave de API tem preferência sobre o bearer token. `maxRetries` vale apenas para
 leituras seguras que recebem 429/503; uploads e mutações são enviados uma única vez. A URL de produção é
-`https://api.assinafy.com.br/v1`. Endpoints binários devolvem `byte[]`; listagens devolvem
+`https://api.assinafy.com.br/v1`. Endpoints binários devolvem `byte[]`; listagens paginadas devolvem
 `PaginatedResult<T>`; os demais endpoints JSON desembalam o envelope da API em modelos tipados.
 `ApiException` expõe detalhes da API, OAuth, retry e rate limit.
 
@@ -87,7 +87,7 @@ As combinações de verificação/notificação suportadas são:
 | `Email` | `Email` | Padrão, código de uso único |
 | `Whatsapp` | `Whatsapp` | Canal de notificação de plano pago |
 | `IdDocumentFaceMatchBasic` | `Email` ou `Whatsapp` | Recurso ativo, CPF e consentimento biométrico explícito |
-| `DigitalCertificate` | `Email` ou `Whatsapp` | Recurso ativo, CPF/CNPJ, `virtual`, signatário sozinho na etapa |
+| `DigitalCertificate` | `Email` ou `Whatsapp` | Recurso ativo, CPF, `virtual`, signatário sozinho na etapa |
 
 DigitalCertificate usa o certificado ICP-Brasil A1/A3 do signatário no fluxo Web PKI do navegador e produz
 PAdES qualificado. Na biometria, `InReview` permite assinar, mas segura a certificação até o workspace aprovar
@@ -101,11 +101,15 @@ aceite explícito dos termos. Envie a assinatura somente quando o signatário co
 client.signerSelf.verifyEmail(codeEnteredBySigner, signerAccessCode);
 client.signerSelf.confirmSignerData(document.getId(), signerAccessCode,
     new ConfirmSignerDataPayload().setEmail(signer.getEmail()).setHasAcceptedTerms(termsAccepted));
-DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode);
-if (termsAccepted && signerConfirmed) {
-    client.assignments.signEntries(signingView.getId(), assignment.getId(), signerAccessCode, List.of());
+DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode, null, "require_scroll_to_end", null);
+boolean mustScroll = Boolean.TRUE.equals(signingView.getRequireScrollToEnd());
+if (termsAccepted && signerConfirmed && (!mustScroll || reachedEnd)) {
+    client.assignments.signEntries(signingView.getId(), assignment.getId(), signerAccessCode, List.of(), reachedEnd);
 }
 ```
+
+Use `request.setRequireScrollToEnd(true)` antes da criação para exigir a rolagem. Defina `reachedEnd` como
+verdadeiro apenas quando a página detectar que o signatário chegou ao fim deste documento.
 
 Para `collect`, envie a assinatura e a rubrica com `uploadSignature`. Envie [a opção escolhida e o valor
 booleano da caixa de seleção](docs/EXAMPLES.md#field-definitions) com os demais campos. Para biometria, consulte `getIdentityVerification` e obtenha consentimento explícito
@@ -120,6 +124,7 @@ if ("certificated".equals(current.getStatus())) {
 ```
 
 Para restringir a visibilidade desde o envio, passe `teamId` e a conta a `documents.upload`.
+Os documentos herdam a equipe do modelo. Use `teams.moveTemplate` para alterá-la nos próximos envios.
 Veja [equipes, identidade do workspace e acesso](docs/EXAMPLES.md#teams-and-workspace-identity).
 
 ## Envelopes e assinatura integrada
@@ -188,9 +193,7 @@ client.oauth.revoke("client-id", clientSecret, renewed.getRefreshToken(), "refre
 docker compose run --rm test
 ```
 
-O build exige Java 25, trata warnings do compilador como erros, roda testes unitários e valida o Javadoc no
-perfil de release. Testes live usam as variáveis de [Instalação](docs/INSTALLATION.md#building-and-sandbox-tests)
-e nunca miram produção.
+O build valida os avisos do compilador e o Javadoc. Veja [como testar](docs/INSTALLATION.md).
 
 - [Changelog](CHANGELOG.md) — comportamento publicado
 - [Licença](LICENSE) — MIT

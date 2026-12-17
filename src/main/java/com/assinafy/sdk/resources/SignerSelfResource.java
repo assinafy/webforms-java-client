@@ -394,9 +394,19 @@ public final class SignerSelfResource extends BaseResource {
      * @param documentIds one or more document identifiers
      */
     public void signMultiple(String signerAccessCode, List<String> documentIds) {
+        signMultiple(signerAccessCode, documentIds, false);
+    }
+
+    /**
+     * {@code PUT /signers/documents/sign-multiple} with one scroll declaration covering all listed documents.
+     * @param signerAccessCode signer credential
+     * @param documentIds one or more virtual assignment document identifiers
+     * @param scrolledToEnd true only if the signer reached the end of every listed document
+     */
+    public void signMultiple(String signerAccessCode, List<String> documentIds, boolean scrolledToEnd) {
         requireDocumentIds(documentIds);
         httpPutVoid("/signers/documents/sign-multiple", Map.of("document_ids", documentIds),
-                signerAccessCodeQuery(signerAccessCode));
+                signingQuery(signerAccessCode, scrolledToEnd));
     }
 
     /**
@@ -499,7 +509,7 @@ public final class SignerSelfResource extends BaseResource {
      * {@code GET /sign} with envelope navigation. Closed codes return limited identity and copy availability.
      * @param signerAccessCode required signer credential
      * @param hasAcceptedTerms optional terms acceptance
-     * @param expand optional envelope expansion
+     * @param expand optional comma-separated {@code envelope} and {@code require_scroll_to_end} expansions
      * @param documentId optional other document of the signer's envelope
      * @return signer document view
      */

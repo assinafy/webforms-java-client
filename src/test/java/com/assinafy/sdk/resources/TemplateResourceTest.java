@@ -53,12 +53,14 @@ class TemplateResourceTest {
 
     @Test
     void list_passesSearchAndPaginationQuery() throws Exception {
-        server.enqueue(okJson(List.of()));
+        server.enqueue(okJson(List.of(Map.of("id", "tmpl", "team_id", "legal"))));
 
-        resource.list(Map.of("search", "NDA", "per_page", "10"));
+        var result = resource.list(Map.of("search", "NDA", "per_page", "10",
+                "status", "Ready", "tags", "terms", "sort", "-updated_at"));
+        assertThat(result.getData().getFirst().getTeamId()).isEqualTo("legal");
 
         String path = server.takeRequest().getPath();
-        assertThat(path).contains("search=NDA");
+        assertThat(path).contains("search=NDA", "status=Ready", "tags=terms", "sort=-updated_at");
         assertThat(path).contains("per-page=10");
     }
 

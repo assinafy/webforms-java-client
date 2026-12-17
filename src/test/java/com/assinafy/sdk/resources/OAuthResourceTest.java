@@ -279,6 +279,20 @@ class OAuthResourceTest {
     }
 
     @Test
+    void refreshToken_rejectsRotationWithoutAnAccessTokenAndDoesNotReplay() throws Exception {
+        server.enqueue(json(200, Map.of("refresh_token", "rotated")));
+        server.enqueue(json(200, Map.of("access_token", " ", "refresh_token", "rotated")));
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> resource.refreshToken("app", null, "original"))
+                    .isInstanceOf(ValidationException.class)
+                    .hasMessageContaining("no access token")
+                    .hasMessageNotContaining("rotated")
+                    .hasMessageNotContaining("original");
+        }
+        assertThat(server.getRequestCount()).isEqualTo(2);
+    }
+
+    @Test
     void refreshToken_rejectsASuccessWithoutANewRefreshToken() throws Exception {
         // The server retired the token sent: returning would let the caller store null or keep a retired token.
         server.enqueue(json(200, Map.of("access_token", "at2")));

@@ -171,9 +171,7 @@ class AssignmentResourceTest {
                 server.enqueue(okJson(Map.of("total", 1)));
                 resource.estimateCost("d1", payload);
                 var priced = MAPPER.readTree(server.takeRequest().getBody().readUtf8()).path("signers").get(0);
-                assertThat(priced.size()).isEqualTo(2);
-                assertThat(priced.path("verification_method").asText()).isEqualTo(method);
-                assertThat(priced.path("notification_methods").get(0).asText()).isEqualTo(channel);
+                assertThat(priced).isEqualTo(created);
             }
         }
     }
@@ -196,6 +194,16 @@ class AssignmentResourceTest {
                         .containsEntry("code", AssignmentResource.DIGITAL_CERTIFICATE_REQUIRES_VIRTUAL_METHOD)
                         .containsEntry("method", "collect"));
         assertThat(server.getRequestCount()).isZero();
+    }
+
+    @Test
+    void certificateStepCountsDistinctContactsInsteadOfCapacities() throws Exception {
+        server.enqueue(okJson(Map.of("id", "a")));
+        var capacities = List.of("Sign", "Witness").stream()
+                .map(role -> SignerRef.of("s").setSignAs(role).setVerificationMethod("DigitalCertificate"))
+                .toList();
+        resource.create("doc", new CreateAssignmentPayload().setSigners(capacities));
+        assertThat(MAPPER.readTree(server.takeRequest().getBody().readUtf8()).path("signers")).hasSize(2);
     }
 
     @Test
@@ -246,7 +254,7 @@ class AssignmentResourceTest {
                 .setMessage("hi")
                 .setExpiresAt("2024-12-31")
                 .setCopyReceivers(List.of("copy@example.com"))
-                .setReminder("weekly");
+                .setReminder("weekly").setRequireScrollToEnd(false);
         resource.create("doc-1", payload);
 
         RecordedRequest req = server.takeRequest();
@@ -254,7 +262,7 @@ class AssignmentResourceTest {
         assertThat(body).contains("\"message\":\"hi\"");
         assertThat(body).contains("\"expires_at\":\"2024-12-31\"");
         assertThat(body).contains("\"copy_receiver_ids\":[\"copy@example.com\"]");
-        assertThat(body).contains("\"reminder\":\"weekly\"");
+        assertThat(body).contains("\"reminder\":\"weekly\"", "\"require_scroll_to_end\":false");
         assertThat(body).doesNotContain("\"copy_receivers\"");
     }
 
@@ -417,15 +425,26 @@ class AssignmentResourceTest {
     }
 
     @Test
-    void estimateCost_sendsOnlyPricedSignerChannels() throws Exception {
+    void estimateAndCreateKeepBothCapacitiesAndTheirFields() throws Exception {
+        var settings = new DisplaySettings(10, 20, 100, 30, 12);
+        var payload = new CreateAssignmentPayload().setMethod("collect")
+                .setSigners(List.of(SignerRef.of("s").setSignAs("Sign").setStep(1).setEmbedded(true),
+                        SignerRef.of("s").setSignAs("Witness").setStep(1).setEmbedded(true)))
+                .setCollectEntries(List.of(new CollectAssignmentEntry("p", List.of(
+                        new CollectFieldPlacement("s", "f", settings, "Sign"),
+                        new CollectFieldPlacement("s", "g", settings, "Witness")))));
         server.enqueue(okJson(Map.of("total_credits", 0)));
-
-        resource.estimateCost("doc-1", new CreateAssignmentPayload().setSigners(List.of(
-                new SignerRef().setId("s1").setStep(2).setVerificationMethod("Email")
-                        .setNotificationMethods(List.of("Email")))));
-
-        assertThat(server.takeRequest().getBody().readUtf8()).isEqualTo("{\"method\":\"virtual\",\"signers\":["
-                + "{\"verification_method\":\"Email\",\"notification_methods\":[\"Email\"]}]}");
+        server.enqueue(okJson(Map.of("id", "a")));
+        resource.estimateCost("d", payload);
+        resource.create("d", payload);
+        var estimate = MAPPER.readTree(server.takeRequest().getBody().readUtf8());
+        assertThat(estimate).isEqualTo(MAPPER.readTree(server.takeRequest().getBody().readUtf8()));
+        assertThat(estimate.path("signers")).isEqualTo(MAPPER.readTree("""
+                [{"id":"s","sign_as":"Sign","step":1,"embedded":true},
+                 {"id":"s","sign_as":"Witness","step":1,"embedded":true}]
+                """));
+        assertThat(estimate.at("/entries/0/fields/0/sign_as").asText()).isEqualTo("Sign");
+        assertThat(estimate.at("/entries/0/fields/1/sign_as").asText()).isEqualTo("Witness");
     }
 
     @Test
@@ -445,11 +464,11 @@ class AssignmentResourceTest {
                 .setMessage("not part of estimate")
                 .setExpiresAt("2027-01-01T00:00:00Z")
                 .setCopyReceivers(List.of("copy-1"))
-                .setReminder("daily"));
+                .setReminder("daily").setRequireScrollToEnd(true));
 
         assertThat(server.takeRequest().getBody().readUtf8())
                 .contains("\"method\":\"virtual\"", "\"signers\"")
-                .doesNotContain("message", "expires_at", "copy_receiver_ids", "reminder");
+                .doesNotContain("message", "expires_at", "copy_receiver_ids", "reminder", "require_scroll_to_end");
     }
 
     @Test

@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.List;
 
-/** Signer reference accepted by assignment requests. */
+/** Signer reference accepted by assignments and envelopes. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class SignerRef {
 
@@ -14,6 +14,7 @@ public final class SignerRef {
     @JsonProperty("verification_method")
     private String verificationMethod;
 
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     @JsonProperty("notification_methods")
     private List<String> notificationMethods;
 
@@ -29,7 +30,7 @@ public final class SignerRef {
     public String getSignAs() { return signAs; }
 
     /**
-     * Sets the capacity printed on the certificate; supported by assignment creation and estimates.
+     * Sets the capacity printed on the certificate; applies to every document in an envelope.
      * @param signAs exact API capacity, or null for Sign
      * @return this reference
      */
