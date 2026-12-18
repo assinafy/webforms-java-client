@@ -199,7 +199,7 @@ public final class DocumentVerification {
      */
     public void setMessage(String message) { this.message = message; }
 
-    @com.fasterxml.jackson.annotation.JsonProperty("certificated_at")
+    @JsonProperty("certificated_at")
     private String certificatedAt;
 
     /**
@@ -214,5 +214,22 @@ public final class DocumentVerification {
      */
     public void setCertificatedAt(String value) {
         certificatedAt = value;
+    }
+
+    @JsonProperty("erased_at")
+    private String erasedAt;
+
+    /**
+     * Reads {@code erased_at}.
+     * @return ISO 8601 erasure timestamp, or null if not erased
+     */
+    public String getErasedAt() { return erasedAt; }
+
+    /**
+     * Sets {@code erased_at}.
+     * @param value ISO 8601 erasure timestamp, or null if not erased
+     */
+    public void setErasedAt(String value) {
+        erasedAt = value;
     }
 }

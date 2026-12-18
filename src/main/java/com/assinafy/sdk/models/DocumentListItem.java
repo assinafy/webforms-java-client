@@ -319,4 +319,21 @@ public final class DocumentListItem {
      * @param verificationUrl public verification URL
      */
     public void setVerificationUrl(String verificationUrl) { this.verificationUrl = verificationUrl; }
+
+    @JsonProperty("awaiting_certification")
+    private Boolean awaitingCertification;
+
+    /**
+     * Reads {@code awaiting_certification}.
+     * @return true while a fully signed document awaits certification, or null without the search expansion
+     */
+    public Boolean getAwaitingCertification() { return awaitingCertification; }
+
+    /**
+     * Sets {@code awaiting_certification}.
+     * @param value true while a fully signed document awaits certification, or null without the search expansion
+     */
+    public void setAwaitingCertification(Boolean value) {
+        awaitingCertification = value;
+    }
 }

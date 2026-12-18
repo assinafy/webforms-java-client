@@ -648,4 +648,89 @@ class ExtendedOperationsTest {
                 .isInstanceOf(ValidationException.class);
         assertThat(server.getRequestCount()).isZero();
     }
+
+    @Test
+    void retentionPeriodIncludesExplicitNullAndRejectsInvalidPeriods() throws Exception {
+        String path = "/accounts/acc/document-retention";
+        ok("{\"period\":null}");
+        assertThat(client.accounts.getDocumentRetention().period()).isNull();
+        request("GET", path);
+
+        for (String period : List.of("P3M", "P6M", "P12M", "P24M", "P60M")) {
+            var expected = JSON.createObjectNode().put("period", period);
+            ok(expected.toString());
+            assertThat(client.accounts.setDocumentRetention(period, "other").period()).isEqualTo(period);
+            assertThat(body(request("PUT", "/accounts/other/document-retention"))).isEqualTo(expected);
+        }
+
+        ok("{\"period\":null}");
+        assertThat(client.accounts.setDocumentRetention(null).period()).isNull();
+        assertThat(body(request("PUT", path))).isEqualTo(JSON.readTree("{\"period\":null}"));
+        assertThatThrownBy(() -> client.accounts.setDocumentRetention("P1Y"))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.accounts.getDocumentRetention(".."))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void retentionReadsAnnouncementKeepsAndRestoresOnlyValidIds() throws Exception {
+        ok("{\"deletes_on\":\"2027-01-08\",\"kept\":false}");
+        var pending = client.documents.getRetention("doc");
+        assertThat(pending.deletesOn()).isEqualTo("2027-01-08");
+        assertThat(pending.kept()).isFalse();
+        request("GET", "/documents/doc/retention");
+
+        ok("{\"deletes_on\":null,\"kept\":true}");
+        var kept = client.documents.keep("doc");
+        assertThat(kept.kept()).isTrue();
+        assertThat(kept.deletesOn()).isNull();
+        assertThat(request("PUT", "/documents/doc/retention/keep").getBodySize()).isZero();
+
+        ok("{\"deletes_on\":null,\"kept\":true}");
+        assertThat(client.accounts.restoreHiddenDocument("doc")).isEqualTo(kept);
+        assertThat(request("PUT", "/accounts/acc/document-retention/hidden/doc/restore").getBodySize()).isZero();
+
+        ok("null");
+        assertThatThrownBy(() -> client.documents.keep("../doc")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.accounts.restoreHiddenDocument("a/b"))
+                .isInstanceOf(ValidationException.class);
+        assertThat(client.accounts.listHiddenDocuments().getData()).isEmpty();
+        request("GET", "/accounts/acc/document-retention/hidden");
+    }
+
+    @Test
+    void hiddenDocumentsPreserveDatesPaginationAndErasureRefusal() throws Exception {
+        server.enqueue(new MockResponse().setHeader("X-Pagination-Current-Page", 2).setBody("""
+                {"status":200,"data":[{"id":"doc","name":null,"hidden_on":"2027-01-08","erases_on":"2027-02-07"}]}
+                """));
+        var page = client.accounts.listHiddenDocuments(Map.of("page", "2"), "other");
+        request("GET", "/accounts/other/document-retention/hidden?page=2");
+        assertThat(page.getMeta().getCurrentPage()).isEqualTo(2);
+        var doc = page.getData().getFirst();
+        assertThat(doc.id()).isEqualTo("doc");
+        assertThat(doc.name()).isNull();
+        assertThat(doc.hiddenOn()).isEqualTo("2027-01-08");
+        assertThat(doc.erasesOn()).isEqualTo("2027-02-07");
+
+        server.enqueue(new MockResponse().setResponseCode(410).setBody("{\"status\":410}"));
+        assertThatThrownBy(() -> client.accounts.restoreHiddenDocument(doc.id(), "other"))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.getStatusCode()).isEqualTo(410));
+        request("PUT", "/accounts/other/document-retention/hidden/doc/restore");
+    }
+
+    @Test
+    void searchDistinguishesMissingCertificationFlagAndVerificationReadsErasure() throws Exception {
+        ok("[{\"awaiting_certification\":true},{\"awaiting_certification\":false},{}]");
+        var page = client.documents.search(Map.of("expand", "awaiting_certification"));
+        request("GET", "/accounts/acc/documents/search?expand=awaiting_certification");
+        assertThat(page.getData()).extracting(item -> item.getAwaitingCertification())
+                .containsExactly(true, false, null);
+
+        ok("{\"is_valid\":true,\"erased_at\":\"2027-02-07T00:00:00Z\"}");
+        var result = client.documents.verify("hash");
+        assertThat(result.getIsValid()).isTrue();
+        assertThat(result.getErasedAt()).isEqualTo("2027-02-07T00:00:00Z");
+        request("GET", "/documents/hash/verify");
+    }
 }

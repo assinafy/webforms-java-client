@@ -6,9 +6,7 @@ Cliente Java 25 para as operações da [API Assinafy](https://api.assinafy.com.b
 login, senhas, dois fatores e API keys ficam no app Assinafy. O nome
 `webforms` é histórico; novas integrações também devem considerar `com.assinafy:assinafy-sdk`.
 
-A documentação detalhada de operações, requests e responses está em
-[API_REFERENCE.md](docs/API_REFERENCE.md), com exemplos executáveis em [EXAMPLES.md](docs/EXAMPLES.md) e
-configuração de repositórios em [INSTALLATION.md](docs/INSTALLATION.md).
+Consulte a [referência](docs/API_REFERENCE.md), os [exemplos](docs/EXAMPLES.md) e a [instalação](docs/INSTALLATION.md).
 
 ## Instalação
 
@@ -18,12 +16,12 @@ O SDK exige Java 25+, Maven 3.9.16+ quando usado com Maven e TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.16.0</version>
+    <version>2.17.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.16.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.17.0'
 ```
 
 Se a versão não estiver no Maven Central, use o [GitHub Packages](docs/INSTALLATION.md#github-packages).
@@ -66,9 +64,7 @@ Crie ou reutilize um signatário da conta e estime o assignment exato antes de c
 
 ```java
 Signer signer = client.signers.findOrCreate(
-    new CreateSignerPayload("Signatário Exemplo", "signer@example.com")
-        .setWhatsappPhoneNumber("+5548999990000")
-        .setGovernmentId("39053344705"));
+    new CreateSignerPayload("Signatário Exemplo", "signer@example.com"));
 
 CreateAssignmentPayload request = new CreateAssignmentPayload().setMethod("virtual").setSigners(List.of(
     SignerRef.of(signer.getId()).setVerificationMethod("Email")
@@ -127,6 +123,13 @@ Para restringir a visibilidade desde o envio, passe `teamId` e a conta a `docume
 Os documentos herdam a equipe do modelo. Use `teams.moveTemplate` para alterá-la nos próximos envios.
 Veja [equipes, identidade do workspace e acesso](docs/EXAMPLES.md#teams-and-workspace-identity).
 
+Use `expand=awaiting_certification` na busca para identificar documentos assinados que aguardam certificação.
+Se `getReadable()` retornar `false` na lista do signatário, oriente-o a usar o link do próprio documento.
+
+Em planos compatíveis, o proprietário pode [configurar a retenção](docs/EXAMPLES.md#document-retention)
+ou preservar um documento com `client.documents.keep(id)`. Em qualquer plano, restaure documentos ocultos
+antes da exclusão definitiva. Desativar a retenção mantém as exclusões agendadas.
+
 ## Envelopes e assinatura integrada
 
 `client.envelopes` envia até 20 documentos a até 20 signatários com um convite por signatário. Estime primeiro,
@@ -149,8 +152,8 @@ exatas. Guarde já o segredo da criação ou da atualização que ativa a assina
 WebhookEndpoint endpoint = client.webhooks.createEndpoint(new WebhookEndpointPayload()
     .setUrl("https://example.com/webhooks/assinafy").setEmail("ops@example.com")
     .setEvents(List.of("document_ready", "signer_signed_document")).setSigningEnabled(true));
-WebhookVerifier verifier = new WebhookVerifier(endpoint.secret());
-WebhookEvent event = verifier.verify(webhookId, webhookTimestamp, webhookSignature, rawBody);
+WebhookVerifier webhookVerifier = new WebhookVerifier(endpoint.secret());
+WebhookEvent event = webhookVerifier.verify(webhookId, webhookTimestamp, webhookSignature, rawBody);
 ```
 
 Verifique o corpo cru antes de confirmar, deduplique por `webhook-id`, responda 2xx rapidamente e processe
@@ -188,12 +191,5 @@ client.oauth.revoke("client-id", clientSecret, renewed.getRefreshToken(), "refre
 
 ## Build e suporte
 
-```bash
-./mvnw verify
-docker compose run --rm test
-```
-
-O build valida os avisos do compilador e o Javadoc. Veja [como testar](docs/INSTALLATION.md).
-
-- [Changelog](CHANGELOG.md) — comportamento publicado
-- [Licença](LICENSE) — MIT
+Execute `./mvnw verify` ou `docker compose run --rm test`. Veja a [geração do Javadoc](docs/INSTALLATION.md),
+o [histórico de versões](CHANGELOG.md) e a [licença MIT](LICENSE).

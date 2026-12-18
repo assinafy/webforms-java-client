@@ -527,4 +527,20 @@ public final class DocumentDetails {
     public void setCertifiedCopy(CertifiedCopy value) {
         certifiedCopy = value;
     }
+
+    @JsonProperty("is_readable")
+    private Boolean readable;
+
+    /**
+     * Reports whether this signer code satisfies the document's pre-reading checks.
+     * A pending identity review can permit reading without approval.
+     * @return true or false on the signer list, or null when omitted
+     */
+    public Boolean getReadable() { return readable; }
+
+    /**
+     * Sets the signer list's reading permission.
+     * @param value permission for this code, or null when omitted
+     */
+    public void setReadable(Boolean value) { readable = value; }
 }

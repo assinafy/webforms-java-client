@@ -6,8 +6,12 @@ import com.assinafy.sdk.models.AccountLogo;
 import com.assinafy.sdk.models.AccountPayload;
 import com.assinafy.sdk.models.AccountTheme;
 import com.assinafy.sdk.models.AccountUsage;
+import com.assinafy.sdk.models.DocumentRetention;
+import com.assinafy.sdk.models.DocumentRetentionSetting;
 import com.assinafy.sdk.models.DocumentStatsRow;
+import com.assinafy.sdk.models.HiddenDocument;
 import com.assinafy.sdk.models.NotificationPolicy;
+import com.assinafy.sdk.models.PaginatedResult;
 import com.assinafy.sdk.models.WorkspaceAccount;
 import com.fasterxml.jackson.core.type.TypeReference;
 import okhttp3.MediaType;
@@ -364,5 +368,94 @@ public final class AccountResource extends BaseResource {
      */
     public AccountIdentity updateIdentity(AccountIdentity identity) {
         return updateIdentity(identity, null);
+    }
+
+    private String retentionPath(String accountId) {
+        return accountPath(accountId) + "/document-retention";
+    }
+
+    /**
+     * {@code GET /accounts/{accountId}/document-retention}. Requires an eligible workspace owner.
+     * @param accountId workspace override, or null
+     * @return current retention period
+     */
+    public DocumentRetentionSetting getDocumentRetention(String accountId) {
+        return httpGet(retentionPath(accountId), DocumentRetentionSetting.class);
+    }
+
+    /**
+     * {@code GET /accounts/{accountId}/document-retention} for the default workspace.
+     * @return current retention period
+     */
+    public DocumentRetentionSetting getDocumentRetention() { return getDocumentRetention(null); }
+
+    /**
+     * {@code PUT /accounts/{accountId}/document-retention}. Applies to existing finished documents too.
+     * Disabling retention does not restore hidden documents or stop their scheduled erasure.
+     * @param period P3M, P6M, P12M, P24M, P60M or null to disable
+     * @param accountId workspace override, or null
+     * @return saved retention period
+     */
+    public DocumentRetentionSetting setDocumentRetention(String period, String accountId) {
+        if (period != null && !List.of("P3M", "P6M", "P12M", "P24M", "P60M").contains(period)) {
+            throw new ValidationException("Retention period must be P3M, P6M, P12M, P24M, P60M or null");
+        }
+        return httpPut(retentionPath(accountId), new DocumentRetentionSetting(period),
+                DocumentRetentionSetting.class);
+    }
+
+    /**
+     * {@code PUT /accounts/{accountId}/document-retention} for the default workspace.
+     * @param period retention period, or null to disable future hiding
+     * @return saved retention period
+     */
+    public DocumentRetentionSetting setDocumentRetention(String period) {
+        return setDocumentRetention(period, null);
+    }
+
+    /**
+     * {@code GET /accounts/{accountId}/document-retention/hidden}. Owners can list restorable documents.
+     * @param params optional page and per-page (maximum 100)
+     * @param accountId workspace override, or null
+     * @return hidden documents, most recently hidden first, with pagination
+     */
+    public PaginatedResult<HiddenDocument> listHiddenDocuments(Map<String, String> params, String accountId) {
+        return httpGetList(retentionPath(accountId) + "/hidden", params, HiddenDocument.class);
+    }
+
+    /**
+     * {@code GET /accounts/{accountId}/document-retention/hidden} for the default workspace.
+     * @param params optional page and per-page
+     * @return hidden documents with pagination
+     */
+    public PaginatedResult<HiddenDocument> listHiddenDocuments(Map<String, String> params) {
+        return listHiddenDocuments(params, null);
+    }
+
+    /**
+     * {@code GET /accounts/{accountId}/document-retention/hidden} for the default workspace.
+     * @return first page of hidden documents
+     */
+    public PaginatedResult<HiddenDocument> listHiddenDocuments() { return listHiddenDocuments(null); }
+
+    /**
+     * {@code PUT /accounts/{accountId}/document-retention/hidden/{documentId}/restore}.
+     * Restores a retention-hidden document and keeps it permanently. Erasure in progress returns 410.
+     * @param documentId document identifier
+     * @param accountId workspace override, or null
+     * @return resulting document retention status
+     */
+    public DocumentRetention restoreHiddenDocument(String documentId, String accountId) {
+        String path = retentionPath(accountId) + "/hidden/" + requireId(documentId, "Document ID") + "/restore";
+        return httpPut(path, null, DocumentRetention.class);
+    }
+
+    /**
+     * {@code PUT /accounts/{accountId}/document-retention/hidden/{documentId}/restore} in the default workspace.
+     * @param documentId document identifier
+     * @return resulting document retention status
+     */
+    public DocumentRetention restoreHiddenDocument(String documentId) {
+        return restoreHiddenDocument(documentId, null);
     }
 }

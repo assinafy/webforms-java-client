@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-18
+
+### Added
+- Read and set the workspace retention period, inspect or keep a document, and list and restore hidden
+  documents. Hash verification now exposes the erasure timestamp.
+- Read whether a signer can open each listed document and whether a search result awaits certification.
+- Read and update the two email preferences for monthly Free plan document limits.
+
 ## [2.16.0] - 2026-12-17
 
 ### Added

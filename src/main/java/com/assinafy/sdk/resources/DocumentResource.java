@@ -6,6 +6,7 @@ import com.assinafy.sdk.models.CreateDocumentFromTemplateOptions;
 import com.assinafy.sdk.models.DocumentActivity;
 import com.assinafy.sdk.models.DocumentDetails;
 import com.assinafy.sdk.models.DocumentListItem;
+import com.assinafy.sdk.models.DocumentRetention;
 import com.assinafy.sdk.models.DocumentStatus;
 import com.assinafy.sdk.models.DocumentVerification;
 import com.assinafy.sdk.models.PaginatedResult;
@@ -213,8 +214,8 @@ public final class DocumentResource extends BaseResource {
      * {@code GET /accounts/{account_id}/documents/search} — lightweight document search. Returns the same
      * paginated {@link DocumentListItem} shape as {@link #list(Map, String)} but without the expanded
      * {@code assignment}/{@code pages} sub-objects, so it is cheaper for autocomplete/typeahead. Accepts
-     * {@code search}, {@code status}, {@code envelope_id}, {@code sort}, and pagination ({@code page},
-     * {@code per-page}) query parameters.
+     * {@code search}, {@code status}, {@code envelope_id}, {@code expand=awaiting_certification},
+     * {@code sort}, and pagination ({@code page}, {@code per-page}) query parameters.
      *
      * @param params optional search, status, and pagination values
      * @param accountId account override, or {@code null} for the client default
@@ -937,5 +938,27 @@ public final class DocumentResource extends BaseResource {
     public PaginatedResult<DocumentActivity> activitiesPage(String documentId, Map<String, String> params) {
         return httpGetList("/documents/" + requireId(documentId, "Document ID") + "/activities", params,
                 DocumentActivity.class);
+    }
+
+    private String retentionPath(String documentId) {
+        return "/documents/" + requireId(documentId, "Document ID") + "/retention";
+    }
+
+    /**
+     * {@code GET /documents/{documentId}/retention}. Requires an eligible workspace owner.
+     * @param documentId document identifier
+     * @return announced hiding date and permanent exemption flag
+     */
+    public DocumentRetention getRetention(String documentId) {
+        return httpGet(retentionPath(documentId), DocumentRetention.class);
+    }
+
+    /**
+     * {@code PUT /documents/{documentId}/retention/keep}. Permanently exempts a document from retention.
+     * @param documentId document identifier
+     * @return retention status after cancelling any announced hiding
+     */
+    public DocumentRetention keep(String documentId) {
+        return httpPut(retentionPath(documentId) + "/keep", null, DocumentRetention.class);
     }
 }

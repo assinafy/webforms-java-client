@@ -242,4 +242,42 @@ public final class NotificationPreferences {
     public NotificationPreferences setContractRenewed(Boolean value) {
         contractRenewed = value; return this;
     }
+
+    @JsonProperty("PlanLimitNear")
+    private Boolean planLimitNear;
+
+    /**
+     * Reads {@code PlanLimitNear}.
+     * @return email preference for approaching the monthly Free plan limit, or null to omit
+     */
+    public Boolean getPlanLimitNear() { return planLimitNear; }
+
+    /**
+     * Sets {@code PlanLimitNear}.
+     * @param value email preference for approaching the monthly Free plan limit, or null to omit
+     * @return this payload
+     */
+    public NotificationPreferences setPlanLimitNear(Boolean value) {
+        planLimitNear = value;
+        return this;
+    }
+
+    @JsonProperty("PlanLimitReached")
+    private Boolean planLimitReached;
+
+    /**
+     * Reads {@code PlanLimitReached}.
+     * @return email preference for reaching the monthly Free plan limit, or null to omit
+     */
+    public Boolean getPlanLimitReached() { return planLimitReached; }
+
+    /**
+     * Sets {@code PlanLimitReached}.
+     * @param value email preference for reaching the monthly Free plan limit, or null to omit
+     * @return this payload
+     */
+    public NotificationPreferences setPlanLimitReached(Boolean value) {
+        planLimitReached = value;
+        return this;
+    }
 }

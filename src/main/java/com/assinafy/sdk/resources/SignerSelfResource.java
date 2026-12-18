@@ -271,7 +271,8 @@ public final class SignerSelfResource extends BaseResource {
      * {@code GET /signers/{signer_id}/documents} as the signer, with pagination ({@code page}, {@code per-page})
      * and optional {@code envelope_id}. Only the access code authenticates the request; workspace credentials
      * are withheld. Response {@code data}: an array of documents, with pagination in the
-     * {@code X-Pagination-*} headers. To search by term, use
+     * {@code X-Pagination-*} headers. Check {@link DocumentDetails#getReadable()} for each document.
+     * To search by term, use
      * {@link #searchDocuments(String, String, String)}.
      *
      * @param signerId required signer identifier

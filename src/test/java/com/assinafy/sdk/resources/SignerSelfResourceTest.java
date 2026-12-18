@@ -414,9 +414,10 @@ class SignerSelfResourceTest {
 
     @Test
     void listDocuments_passesAccessCode() throws Exception {
-        server.enqueue(okJson(List.of()));
+        server.enqueue(okJson(List.of(Map.of("is_readable", true), Map.of("is_readable", false), Map.of())));
 
-        resource.listDocuments("signer-1", "code-1");
+        var documents = resource.listDocuments("signer-1", "code-1");
+        assertThat(documents.getData()).extracting(doc -> doc.getReadable()).containsExactly(true, false, null);
 
         RecordedRequest req = server.takeRequest();
         assertThat(req.getPath())

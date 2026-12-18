@@ -103,7 +103,9 @@ class UserResourceTest {
                 .setContractRenewalNotice(false)
                 .setContractExpiring(true)
                 .setContractExpired(false)
-                .setContractRenewed(true);
+                .setContractRenewed(true)
+                .setPlanLimitNear(false)
+                .setPlanLimitReached(true);
         server.enqueue(okJson(MAPPER.convertValue(all, Map.class)));
 
         NotificationPreferences response = resource.updateNotificationPreferences(all);
@@ -113,12 +115,14 @@ class UserResourceTest {
                 "DocumentCompleted", "SignerDeclined", "DocumentCancelled", "DocumentAboutToExpire",
                 "DocumentExpired", "DocumentExpirationReset", "DocumentProcessingFailed",
                 "TemplateProcessingFailed", "SignerWhatsappFailed", "ContractRenewalNotice",
-                "ContractExpiring", "ContractExpired", "ContractRenewed");
+                "ContractExpiring", "ContractExpired", "ContractRenewed", "PlanLimitNear", "PlanLimitReached");
         assertThat(response.getSignerWhatsappFailed()).isTrue();
         assertThat(response.getTemplateProcessingFailed()).isFalse();
         assertThat(response.getContractRenewalNotice()).isFalse();
         assertThat(response.getContractExpiring()).isTrue();
         assertThat(response.getContractExpired()).isFalse();
         assertThat(response.getContractRenewed()).isTrue();
+        assertThat(response.getPlanLimitNear()).isFalse();
+        assertThat(response.getPlanLimitReached()).isTrue();
     }
 }

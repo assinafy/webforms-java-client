@@ -200,7 +200,8 @@ List<DocumentStatsRow> daily = client.accounts.stats(
 User me = client.users.getSelf();                                              // GET /users/self
 NotificationPreferences current = client.users.getNotificationPreferences();
 NotificationPreferences updated = client.users.updateNotificationPreferences(
-    new NotificationPreferences().setDocumentCompleted(true).setSignerDeclined(true));
+    new NotificationPreferences().setDocumentCompleted(true).setSignerDeclined(true)
+        .setPlanLimitNear(true).setPlanLimitReached(true));
 List<DocumentStatsRow> crossAccount = client.users.stats(Map.of("granularity", "monthly"));
 
 // Permanent. The explicit ID avoids deleting the client's default workspace by mistake.
@@ -234,11 +235,51 @@ optional `signature_requests_verification_bypass`, `signature_requests_verificat
 `signature_requests_viewed`, `signature_requests_completed`, and `documents_certified`. Daily stats require a
 `month` in `YYYY-MM` form.
 
-Notification preferences use these 13 case-sensitive boolean JSON keys: `DocumentCompleted`,
-`SignerDeclined`, `DocumentCancelled`, `DocumentAboutToExpire`, `DocumentExpired`,
-`DocumentExpirationReset`, `DocumentProcessingFailed`, `TemplateProcessingFailed`, and
-`SignerWhatsappFailed`, plus `ContractRenewalNotice`, `ContractExpiring`, `ContractExpired`, and
-`ContractRenewed`. A PUT merges non-null values and returns the complete map.
+A partial PUT merges non-null preferences and returns [all 15 email switches](API_REFERENCE.md#notification-preferences).
+`PlanLimitNear` and `PlanLimitReached` control monthly usage notices for Free workspace owners.
+
+## Document retention
+
+An owner can inspect [the retention rules](API_REFERENCE.md#document-retention) before choosing a period.
+The workspace setting affects documents already finished. Use an owner API key or session.
+
+```java
+DocumentRetentionSetting policy = client.accounts.getDocumentRetention();
+DocumentRetention state = client.documents.getRetention(documentId);
+PaginatedResult<HiddenDocument> hidden = client.accounts.listHiddenDocuments(
+    Map.of("page", "1", "per-page", "20"));
+```
+
+The three reads take no body. Example `data` values in order follow.
+
+```json
+{"period":"P12M"}
+```
+```json
+{"deletes_on":"2027-01-08","kept":false}
+```
+```json
+[{"id":"doc1","name":"Agreement.pdf","hidden_on":"2027-01-08","erases_on":"2027-02-07"}]
+```
+
+After an owner chooses a policy, send just that choice. For example, `setDocumentRetention("P12M")`
+sends and returns `{"period":"P12M"}`. To stop future hiding, `setDocumentRetention(null)` sends and
+returns `{"period":null}`. This leaves erasure dates on already hidden documents in effect.
+
+```java
+DocumentRetentionSetting saved = client.accounts.setDocumentRetention(ownerSelectedPeriod);
+```
+
+To permanently exempt a visible document or restore a selected hidden one, use the corresponding empty-body
+PUT. Both successful actions return `{"deletes_on":null,"kept":true}` for the exempted document.
+
+```java
+DocumentRetention kept = client.documents.keep(visibleDocumentId);
+DocumentRetention restored = client.accounts.restoreHiddenDocument(hiddenDocumentId);
+```
+
+After erasure, `client.documents.verify(hash).getErasedAt()` returns the ISO 8601 timestamp. A valid
+hash can outlive the file. Do not retry a download that returns 410 for erasure.
 
 ## OAuth — acting in someone else's workspace
 
@@ -530,8 +571,14 @@ Supported filters: `status`, `method`, `search`, comma-separated tag IDs in `tag
 
 ```java
 // Lightweight search — same DocumentListItem shape but without the expanded assignment/pages sub-objects.
-PaginatedResult<DocumentListItem> hits = client.documents.search(Map.of("search", "invoice", "status", "pending_signature"));
+PaginatedResult<DocumentListItem> hits = client.documents.search(Map.of(
+    "search", "invoice", "status", "pending_signature", "expand", "awaiting_certification"));
+List<DocumentListItem> waiting = hits.getData().stream()
+    .filter(item -> Boolean.TRUE.equals(item.getAwaitingCertification())).toList();
 ```
+
+A true `awaiting_certification` means all signatures are collected but certification has yet to start.
+The status stays `pending_signature` until then. Without the expansion the getter returns null.
 
 ### Rename — `PATCH /documents/{document_id}`
 
@@ -590,7 +637,7 @@ are strings):
   "agreement_code": "550E8400-E29B-41D4-A716-446655440000", "status": "certificated",
   "page_count": "1", "signer_count": "1", "completed_count": 1,
   "completed_at": "2026-01-27T19:27:44Z", "verified_at": "2026-01-27T19:27:46Z",
-  "is_valid": true, "message": ""
+  "is_valid": true, "message": "", "erased_at": null
 }
 ```
 
@@ -1265,7 +1312,7 @@ client.webhooks.retryDispatch(dispatchId);                          // POST .../
 ```
 
 The receiver gets a JSON `POST` with `{id, event, message, payload, origin, created_at, subject, object,
-account_id}`. See [Webhook deliveries](API_REFERENCE.md#webhook-deliveries) for all 31 event types and their
+account_id}`. See [Webhook deliveries](API_REFERENCE.md#webhook-deliveries) for all 37 event types and their
 event-specific payload keys.
 
 ## Tags
@@ -1464,6 +1511,10 @@ Signer who = currentDoc.getCurrentSigner();
 // GET /signers/{id}/documents (pagination via page/per-page)
 PaginatedResult<DocumentDetails> mine = client.signerSelf.listDocuments(
     signerId, signerAccessCode, Map.of("envelope_id", envelopeId, "page", "1", "per_page", "20"));
+
+// A false flag directs the signer to the document's own link for its required checks.
+List<DocumentDetails> readable = mine.getData().stream()
+    .filter(item -> Boolean.TRUE.equals(item.getReadable())).toList();
 
 // GET /signers/{id}/documents/search — search the signer's documents by term
 PaginatedResult<DocumentDetails> found = client.signerSelf.searchDocuments(signerId, signerAccessCode, "invoice");
@@ -1724,7 +1775,7 @@ Usage returns:
 ```
 
 The account expansion returns `signing_features` with boolean `DigitalCertificate`,
-`VerificationIdDocumentFaceMatchBasic`, `WhatsappNotification`, `VerificationBypass`, and `Embed`.
+`VerificationIdDocumentFaceMatchBasic`, `WhatsappNotification`, `VerificationBypass`, `Teams`, and `Embed`.
 The policy update body is `{"owners_receive_all":true,"events":{"SignerViewed":false}}`; the response adds
 `editable` and returns every event key. `editable` is never sent back by the SDK. The full response is:
 

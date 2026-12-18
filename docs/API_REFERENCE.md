@@ -540,7 +540,7 @@ constructor. The canonical record also exposes `resource`, `is_held`, and `held_
 ### Notification preferences
 
 Personal email preferences are unavailable to third-party OAuth apps.
-`NotificationPreferences` is a partial update request and a complete response. Its 13 case-sensitive boolean
+`NotificationPreferences` is a partial update request and a complete response. Its 15 case-sensitive boolean
 keys are:
 
 ```json
@@ -557,9 +557,14 @@ keys are:
   "ContractRenewalNotice": true,
   "ContractExpiring": true,
   "ContractExpired": true,
-  "ContractRenewed": true
+  "ContractRenewed": true,
+  "PlanLimitNear": true,
+  "PlanLimitReached": true
 }
 ```
+
+The two plan switches control monthly email to Free workspace owners as they approach and reach
+the document allowance. They are personal preferences and cannot be set in the workspace event map.
 
 ## Query parameters
 
@@ -567,7 +572,7 @@ keys are:
 |---|---|
 | Paginated lists | `page`, `per-page` (default 20, maximum 50 unless the endpoint specifies otherwise) |
 | Documents list | `status`, `method` (`virtual\|collect`), `search`, comma-separated tag IDs in `tags` (all IDs must match), `envelope_id`, `sort` (`name` or `updated_at`), pagination |
-| Document search | `search`, `status`, `envelope_id`, `sort`, pagination |
+| Document search | `expand=awaiting_certification`, `search`, `status`, `envelope_id`, `sort`, pagination |
 | Assignments list | `accountId` (set from the account override or client default), `sort`, `page`, `per-page` |
 | Document activities | `sort=id` for oldest first or `sort=-id` for newest first (default), `page`, `per-page`; use `activitiesPage` for metadata |
 | Contracts list | `status` (comma-separated), `counterparty`, `search`, `end_date_from`, `end_date_to`, `ending_within_days`, `external_system`, `external_id`, `sort` (`end_date` or `updated_at`, prefixed with `-` for descending), `expand=document`, pagination |
@@ -598,7 +603,7 @@ Properties marked nullable or contextual may be null or absent. Date/time string
 | `AccountLogo` | `mime_type` (string or null), `version` (integer), `updated_at` (ISO 8601 or null) |
 | `AccountTheme` | `account_name`, `primary_color`, `secondary_color?`, `logo` |
 | `User` | `id`, `language?`, `name`, `email`, `telephone?`, `government_id?`, `is_email_verified`, `has_accepted_terms`, `is_password_set` (`false` for a social-login-only account), `is_mfa_enabled`, `created_at`, `to_be_deleted_at?` |
-| `NotificationPreferences` | The 13 boolean keys listed above |
+| `NotificationPreferences` | The 15 boolean keys listed above |
 | `DocumentStatsRow` | `period` (`YYYY-MM` or `YYYY-MM-DD`), `documents_uploaded`, `documents_sent`, `signature_requests`, `signature_requests_notification_email`, `signature_requests_notification_whatsapp`, `signature_requests_notification_bypass`, `signature_requests_verification_email`, `signature_requests_verification_whatsapp`, `signature_requests_verification_bypass`, `signature_requests_verification_digital_certificate`, `signature_requests_viewed`, `signature_requests_completed`, `documents_certified` |
 | `Signer` | `resource`, `language?`, `id`, `full_name`, `email?`, `whatsapp_phone_number?`, `government_id?`, `has_accepted_terms`; contextual fields: `has_signature`, `has_initial`, `is_signature_reusable`, `verification_method`, `identity_verification_status?` (`Pending\|InReview\|Approved\|Declined\|Expired\|Abandoned`), `notification_methods[]`, `step`, `notified`, `completed`, `notification_history[]` |
 | `IdentityVerificationStatus` | `can_start`, `status?`, `url?`, `expires_at?`, `completed_at?` |
@@ -620,12 +625,12 @@ Properties marked nullable or contextual may be null or absent. Date/time string
 | `ResendResult` | `is_sent`, `document_id`, `signer_id` |
 | `ResendCostEstimate` | Documented `CostEstimate` fields; also accepts compact `total`, `breakdown[]` (`code`, `name`, `cost`), `credit_balance`, `has_sufficient_credits` |
 | `WhatsappNotification` | `sent_at` (ISO 8601 on the wire; `getSentAt()` returns Unix seconds), `header`, `body`, `buttons[]` (`text`), `phone_number`, `signer_id` |
-| `DocumentDetails` / Document | `resource`, `id`, `account_id`, `template_id?`, `team_id?`, `name`, `status`, `artifacts`, `is_closed`, `signing_url`, `verification_code?`, `verification_url?`, `has_contract?` (workspace detail with contract tracking only), `decline_reason?`, `declined_by?`, `tags[]`, `assignment?`, `pages[]`, `created_at`, `updated_at`; public/signer contexts can add `page_count`, `created_by`, `current_signer`, `download_url`, `download_final_url`, `activities`; `is_signer_access_closed`, `certified_copy`, `require_scroll_to_end?` (open signing view only); expansions `envelope_id`, `envelope` |
-| `DocumentListItem` | `resource`, `id`, `account_id`, `template_id?`, `team_id?`, `name`, `status`, `artifacts`, `is_closed`, `signing_url`, `verification_code?`, `verification_url?`, `decline_reason?`, `declined_by?`, `tags[]`, `assignment?`, `pages[]`, `created_at`, `updated_at`; lightweight search may omit expanded relationships |
+| `DocumentDetails` / Document | `resource`, `id`, `account_id`, `template_id?`, `team_id?`, `name`, `status`, `artifacts`, `is_closed`, `signing_url`, `verification_code?`, `verification_url?`, `has_contract?` (workspace detail with contract tracking only), `decline_reason?`, `declined_by?`, `tags[]`, `assignment?`, `pages[]`, `created_at`, `updated_at`; signer list with a code adds `is_readable?`. Public/signer contexts can add `page_count`, `created_by`, `current_signer`, `download_url`, `download_final_url`, `activities`; `is_signer_access_closed`, `certified_copy`, `require_scroll_to_end?` (open signing view only); expansions `envelope_id`, `envelope` |
+| `DocumentListItem` | `resource`, `id`, `account_id`, `template_id?`, `team_id?`, `name`, `status`, `artifacts`, `is_closed`, `signing_url`, `verification_code?`, `verification_url?`, `decline_reason?`, `declined_by?`, `tags[]`, `assignment?`, `pages[]`, `created_at`, `updated_at`; lightweight search can add `awaiting_certification?` and omit expanded relationships |
 | `DocumentArtifacts` | URL map keyed by `original`, `certificated`, `certificate-page`, `pades`, `bundle`, and contextual `thumbnail` |
 | `DocumentPage` | `id`, `number`, `height`, `width`, `download_url` |
 | `DocumentStatus` | `code`, `deletable` |
-| `DocumentVerification` | `hash`, `id?`, `agreement_code?` (printed on the document certificate), `status?`, `page_count?` (string), `signer_count?` (string), `completed_count?`, `completed_at?`, `verified_at`, `is_valid`, `message`, `certificated_at?` |
+| `DocumentVerification` | `hash`, `id?`, `agreement_code?` (printed on the document certificate), `status?`, `page_count?` (string), `signer_count?` (string), `completed_count?`, `completed_at?`, `verified_at`, `is_valid`, `message`, `certificated_at?`, `erased_at?` (ISO 8601) |
 | `DocumentActivity` | `id`, `event`, `message`, `payload?`, `origin?`, `created_at`. `payload` is typed `Object` because its shape varies by event — a JSON object for most events, a JSON array for others such as `document_prepared`. `origin` is a JSON object of `ip` and `user-agent`, and is null for server-generated events, `document_id` and `document_name` on envelope activity pages |
 | `DocumentContract` | `resource`, `document_id`, `status`, `counterparty_name?`, `counterparty_taxpayer_id?`, `value?`, `currency?`, `start_date?`, `end_date?`, `auto_renew`, `renewal_term_months?`, `notice_period_days?`, `term`, `owner_id?`, `metadata?`, `external_references[]`, `document?` (with `expand=document`), `amendments[]` (single/related reads), `created_at`, `updated_at` |
 | `DocumentContractAmendment` | `resource`, `document_id`, `document_name`, `parent_document_id`, `relation_type`, `number?`, `status`, `document_status`, `apply_error?`, `currency?`, `terms?`, `changes?` (each field as `{from,to}`), `applied_at?`, `created_at`, `updated_at` |
@@ -697,6 +702,43 @@ Read the result with `WorkspaceAccount.getRequireMfa()`.
 | **POST** `/accounts/{accountId}/logo` | `accounts.uploadLogoWithMetadata(bytes, fileName[, accountId])` / `accounts.uploadLogo(...)` | Multipart `file` | `AccountLogo` / `void` | 200, 400, 401, 403, 404, 500 |
 | **DELETE** `/accounts/{accountId}/logo` | `accounts.deleteLogo([accountId])` | — | `void` | 200, 401, 403, 404, 500 |
 | **GET** `/accounts/{accountId}/stats` | `accounts.stats([params][, accountId])` | Stats query | `List<DocumentStatsRow>` | 200, 400, 401, 403, 500 |
+
+### Document retention
+
+An owner uses an API key or user session. Third-party OAuth tokens receive 403. Setting a period, reading
+the setting, inspecting a document and keeping it require a paid-up Pro or Enterprise plan or an Enterprise
+contract. A plan refusal returns 403 `PlanRestricted`. Owners can list and restore hidden documents on any plan.
+
+| Operation | SDK method | Request | Return | Statuses |
+|---|---|---|---|---|
+| **GET** `/accounts/{accountId}/document-retention` | `accounts.getDocumentRetention([accountId])` | — | `DocumentRetentionSetting` | 200, 401, 403, 404, 500 |
+| **PUT** `/accounts/{accountId}/document-retention` | `accounts.setDocumentRetention(period[, accountId])` | `DocumentRetentionSetting` | `DocumentRetentionSetting` | 200, 400, 401, 403, 404, 500 |
+| **GET** `/documents/{documentId}/retention` | `documents.getRetention(documentId)` | — | `DocumentRetention` | 200, 401, 403, 404, 500 |
+| **PUT** `/documents/{documentId}/retention/keep` | `documents.keep(documentId)` | Empty body | `DocumentRetention` | 200, 401, 403, 404, 500 |
+| **GET** `/accounts/{accountId}/document-retention/hidden` | `accounts.listHiddenDocuments([params][, accountId])` | `page`, `per-page` (default 20, max 100) | `PaginatedResult<HiddenDocument>` | 200, 401, 403, 404, 500 |
+| **PUT** `/accounts/{accountId}/document-retention/hidden/{documentId}/restore` | `accounts.restoreHiddenDocument(documentId[, accountId])` | Empty body | `DocumentRetention` | 200, 401, 403, 404, 410, 500 |
+
+| Model | Complete fields |
+|---|---|
+| `DocumentRetentionSetting` | Required `period` with value `"P3M"`, `"P6M"`, `"P12M"`, `"P24M"`, `"P60M"` or JSON `null` (off, the default) |
+| `DocumentRetention` | `deletes_on` (YYYY-MM-DD or null when no hiding is announced), `kept` (boolean) |
+| `HiddenDocument` | `id` (string), `name` (string or null), `hidden_on`, `erases_on` (YYYY-MM-DD) |
+
+The period applies to existing and future signed, declined, cancelled and expired documents. Count calendar
+months from completion, clamping to month end, then hide the next day at the earliest. An owner must first
+receive seven days' notice. Assinafy announces up to 100 documents per day. Drafts, outstanding signatures,
+identity reviews, unfinished or failed certification, open envelopes, tracked contracts and their instruments,
+and documents an owner kept are exempt. Changing or disabling the period withdraws outstanding notices.
+
+**Hidden documents still proceed to erasure after 30 days even if you disable retention.** Owners can restore
+them before erasure starts. Restoration permanently exempts the restored document and preserves its team.
+Restoring a visible document does nothing. A member-deleted document returns 404. Erasure in progress returns
+410. Loss of plan eligibility suspends erasure until eligibility returns, when overdue erasures can run immediately.
+Hidden documents still count for team and signer deletion restrictions.
+
+When a fully signed document is hidden, invited email signers receive a link valid until erasure. After erasure,
+copy requests, downloads and resends can return 410. Hash verification can still report authenticity and
+`erased_at` after the files and personal details are gone. See [examples](EXAMPLES.md#document-retention).
 
 ### Assignments — 10 operations
 
@@ -787,7 +829,7 @@ answers 200 while the connection stays active.
 | **POST** `/accounts/{accountId}/signers` | `signers.create(payload[, accountId])` | `CreateSignerPayload` | `Signer` | 200, 400, 401, 403, 500 |
 | **GET** `/accounts/{accountId}/signers/{signerId}` | `signers.get(signerId[, accountId])` | — | `Signer` | 200, 401, 403, 404, 500 |
 | **PUT** `/accounts/{accountId}/signers/{signerId}` | `signers.update(signerId, payload[, accountId])` | `UpdateSignerPayload` | `Signer` | 200, 400, 401, 403, 404, 500 |
-| **DELETE** `/accounts/{accountId}/signers/{signerId}` | `signers.delete(signerId[, accountId])` | — | `void` | 200, 401, 403, 404, 500 |
+| **DELETE** `/accounts/{accountId}/signers/{signerId}` | `signers.delete(signerId[, accountId])` | — | `void` | 200, 400, 401, 403, 404, 500 |
 
 `signers.create` always sends the documented POST. Use `signers.findOrCreate` only when exact-email reuse is the
 intended application policy; it does not update an existing signer.
@@ -1037,9 +1079,11 @@ The event catalog includes:
 | `assignment_created` | User | Document | `user_name`, `user_email`, `user_telephone` |
 | `document_ready` | Account | Document | — |
 | `document_processing_failed` | Account | Document | `error_message` |
-| `signature_requested` | User | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` |
+| `signature_requested` | User or Document | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` |
 | `signature_reminder_sent` | Document | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (one event per method) |
-| `signature_request_delivery_failed` | Signer | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (WhatsApp delivery failures only) |
+| `signature_request_delivery_failed` | Signer | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`whatsapp` or `email`) |
+| `signature_request_delivered` | Signer | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email`) |
+| `signature_request_opened` | Signer | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email`) |
 | `signer_created` | User | Signer | `signer_full_name` |
 | `signer_email_verified` | Signer | Document | `signer_full_name`, `signer_email` |
 | `signer_whatsapp_verified` | Signer | Document | `signer_full_name`, `signer_whatsapp_phone_number` |
@@ -1058,14 +1102,30 @@ The event catalog includes:
 | `template_created` | User | Template | — |
 | `template_processed` | User | Template | — |
 | `template_processing_failed` | Account | Template | `error_message` |
-| `document_contract_updated` | User or Account | Document | `user_name?`, `end_date`, `changed[]` |
+| `document_contract_updated` | User or Account | Document | `user_name?`, `end_date`, `changed[]`, `changes?` |
 | `document_contract_renewal_notice` | Account | Document | `end_date` |
 | `document_contract_expiring` | Account | Document | `days_before`, `end_date` |
-| `document_contract_expired` | Account | Document | `end_date`, `changed[]` |
-| `document_contract_renewed` | Account or User | Document | `end_date`, `changed[]`, `user_name?` |
-| `document_contract_terminated` | User | Document | `user_name`, `reason?`, `end_date`, `changed[]` |
+| `document_contract_expired` | Account | Document | `end_date`, `changed[]`, `changes?` |
+| `document_contract_renewed` | Account or User | Document | `end_date`, `changed[]`, `changes?`, `user_name?` |
+| `document_contract_terminated` | User | Document | `user_name`, `reason?`, `end_date`, `changed[]`, `changes?` |
 | `document_contract_amended` | Account or User | Parent Document | `document_id`, `relation_type`, `number`, `changes?`, `end_date`, `changed[]` |
 | `document_contract_amendment_updated` | User | Instrument Document | `user_name`, `parent_document_id?`, `relation_type?`, `terms?`, `changed[]` |
+
+Email delivery and opening events occur once per message on the inviting document, including for envelopes.
+They are absent from document and envelope activities. Scanners can trigger an open. A later spam report
+can produce a failure after delivery. Read the reason from notification history. A provider refusing a
+send immediately appears only in that history.
+
+For `signer_signed_document`, certificate signatures also include `verification_method` (`DigitalCertificate`),
+`certificate_holder`, `certificate_type`, `cpf`, `cnpj`, `serial_number`, `issuer` and `signed_at` (Unix seconds).
+Identity verification evidence can include `document_type`, `document_name`, `cpf_match`, `name_similarity`,
+checks with `name`, `result` and `score`, and `evidence_sha256`. It excludes images. Keep personal data private.
+Failure reasons include `provider_declined`, `identity_binding_failed`, `workflow_capability_mismatch`
+and `reviewer_rejected`.
+
+On contract edits, `changes` maps changed lifecycle fields to `{from, to}` for status, start and end dates,
+term, automatic renewal, renewal length and notice days. Creation omits previous values. Expiration and
+termination report status changes. Renewal reports changes to end date, term and status when applicable.
 
 `assignment_created` and `document_metadata_ready` have no guaranteed order. Consumers should deduplicate on
 the `webhook-id` header, which also tells deliveries of the same event to different endpoints apart, tolerate
@@ -1125,10 +1185,10 @@ otherwise they use the configured workspace. Null list responses become empty li
 | **PUT** `/users/self/push-preferences` | `users.updatePushPreferences(preferences)` | Non-empty partial `PushPreferences` | Complete `PushPreferences` | 200, 400, 401, 403, 500 |
 | **GET** `/sign/theme` | `signerSelf.getTheme(code)` | `signer-access-code` | `AccountTheme` | 200, 400, 401, 500 |
 | **GET** `/sign/logo` | `signerSelf.downloadLogo(code)` | `signer-access-code` | Image `byte[]` | 200, 400, 401, 404, 500 |
-| **POST** `/sign/certified-copy` | `signerSelf.requestCertifiedCopy(code[, documentId])` | `signer-access-code`; optional `{document_id: string}` | `CertifiedCopy` | 200, 400, 401, 404, 409, 429, 500 |
-| **GET** `/signers/downloads/{token}` | `signerSelf.downloadCertifiedCopy(token, false)` | Token in path | Certified PDF `byte[]` | 200, 302, 404, 500 |
-| **GET** `/signers/downloads/{token}/pades` | `signerSelf.downloadCertifiedCopy(token, true)` | Token in path | Qualified PDF `byte[]` | 200, 302, 404, 500 |
-| **POST** `/signers/downloads/{token}/resend` | `signerSelf.resendCertifiedCopy(token)` | — | `CertifiedCopy` | 200, 404, 409, 429, 500 |
+| **POST** `/sign/certified-copy` | `signerSelf.requestCertifiedCopy(code[, documentId])` | `signer-access-code`; optional `{document_id: string}` | `CertifiedCopy` | 200, 400, 401, 404, 409, 410, 429, 500 |
+| **GET** `/signers/downloads/{token}` | `signerSelf.downloadCertifiedCopy(token, false)` | Token in path | Certified PDF `byte[]` | 200, 302, 404, 410, 500 |
+| **GET** `/signers/downloads/{token}/pades` | `signerSelf.downloadCertifiedCopy(token, true)` | Token in path | Qualified PDF `byte[]` | 200, 302, 404, 410, 500 |
+| **POST** `/signers/downloads/{token}/resend` | `signerSelf.resendCertifiedCopy(token)` | — | `CertifiedCopy` | 200, 404, 409, 410, 429, 500 |
 | **POST** `/accounts/{accountId}/webhooks/endpoints/{endpointId}/test` | `webhooks.testEndpoint(id[, accountId])` | — | `WebhookDispatch` | 200, 401, 403, 404, 429, 500 |
 
 Common errors remain `ApiException`: `400` invalid fields, `401` absent credentials, `403` plan/role/scope
@@ -1169,7 +1229,7 @@ and a null URL for embedded signers. Assignment creation and `CreateDocumentFrom
 
 `WorkspaceAccount.signing_features`, requested with `accounts.get(Map.of("expand", "signing_features"), accountId)`,
 contains boolean `DigitalCertificate`, `VerificationIdDocumentFaceMatchBasic`, `WhatsappNotification`,
-`VerificationBypass`, and `Embed`. Features do not guarantee sufficient credits or eligibility at send time.
+`VerificationBypass`, `Teams`, and `Embed`. Features do not guarantee sufficient credits or eligibility at send time.
 `documents.details(id, params)` supports `expand=envelope_id,envelope`. The expanded envelope is its ID/name;
 other `DocumentEnvelope` components are null. `contracts.related(id, params, accountId)` supports `expand=document`.
 `documents.thumbnail(id, artifact)` and `downloadPage(id, pageId, artifact)` render the signed document with
@@ -1191,6 +1251,12 @@ session creation may return `409 already_signed`, `document_not_ready`, `documen
 workspace credentials, including across redirects. Embedded signers still need the configured identity check.
 
 ### Signer access and certified copies
+
+On `signerSelf.listDocuments`, `DocumentDetails.getReadable()` reports whether the current code meets
+each document's pre-reading checks. A false value means the signer needs the document's own link. A
+certificate signer must confirm data and terms. A biometric signer may read while in review or approved.
+True does not guarantee that the signing step has started or the document remains open. The flag is
+absent for workspace credentials.
 
 Before reading `/sign` or signing, confirm signer data and terms with
 `confirmSignerData(..., new ConfirmSignerDataPayload().setHasAcceptedTerms(true))`. The current confirmation
@@ -1214,7 +1280,7 @@ use the delivered token for a certified/PAdES copy. Copy-receiver download token
 
 Usage, personal email/push preferences, workspace notification policies, watchers, embed origins and embed-session creation are
 unavailable to third-party OAuth applications regardless of scopes. Only workspace owners update the policy.
-The policy's event map contains the thirteen email preference keys above plus `SignerViewed`, `SignerSigned`
+The policy's event map contains the 13 document and contract email keys plus `SignerViewed`, `SignerSigned`
 and `SignerIdentityReviewRequired`. False suppresses an event on all channels for the workspace, except
 identity-review email, which is always sent. `owners_receive_all` enables owners' push alerts for members'
 documents; personal preferences still apply. Unknown event keys, null/non-boolean values and empty updates
