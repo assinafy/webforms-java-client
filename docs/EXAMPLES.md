@@ -377,7 +377,8 @@ AssinafyClient asUser = new AssinafyClient(
     new AssinafyClientOptions().setToken(tokens.getAccessToken()));
 
 // A token belongs to exactly one workspace, and the workspace list returns that one.
-String workspaceId = asUser.accounts.list().get(0).getId();   // store it beside the tokens
+String workspaceId = asUser.accounts.list().getFirst().getId();
+store.replaceAtomically(workspaceId, tokens);
 
 PaginatedResult<DocumentListItem> documents = asUser.documents.list(Map.of(), workspaceId);
 ```
@@ -408,8 +409,9 @@ Reconnect instead of replaying the old token.
 // ends the whole connection. If the call fails after it may have reached the server (a timeout, a dropped
 // connection, a 5xx), never re-send that token: continue only if the store now holds a newer one, and otherwise
 // ask the user to reconnect.
-OAuthTokens renewed = client.oauth.refreshToken("your-client-id", "your-client-secret", store.load());
-store.save(renewed.getRefreshToken());
+String storedRefreshToken = store.load(workspaceId).getRefreshToken();
+OAuthTokens renewed = client.oauth.refreshToken("your-client-id", "your-client-secret", storedRefreshToken);
+store.replaceAtomically(workspaceId, renewed);
 
 // A client keeps the token it was built with: call the API through one built with the renewed access token.
 asUser = new AssinafyClient(new AssinafyClientOptions()
@@ -438,7 +440,8 @@ String subject = who.getSub();
 // When the user disconnects in your product, revoke rather than only forgetting the token, and revoke the
 // refresh token saved most recently: every refresh retired the one before it. Every token outcome answers 200 —
 // a retired token too, while the connection stays active — so this never reveals whether a token existed.
-client.oauth.revoke("your-client-id", "your-client-secret", store.load(), "refresh_token");
+client.oauth.revoke("your-client-id", "your-client-secret",
+    store.load(workspaceId).getRefreshToken(), "refresh_token");
 ```
 
 `GET /oauth/userinfo` has no request body and uses the OAuth bearer token. Its flat response
@@ -633,7 +636,7 @@ are strings):
 
 ```json
 {
-  "hash": "FE32EDDA...", "id": "63ddb172402799bfc991d10d",
+  "hash": "FE32EDDA...", "id": "document-id",
   "agreement_code": "550E8400-E29B-41D4-A716-446655440000", "status": "certificated",
   "page_count": "1", "signer_count": "1", "completed_count": 1,
   "completed_at": "2026-01-27T19:27:44Z", "verified_at": "2026-01-27T19:27:46Z",
@@ -854,7 +857,7 @@ Response `data`:
 ```json
 {
   "resource": "signer",
-  "id": "62d6ee35c7741ca4006b9e11",
+  "id": "signer-id",
   "full_name": "John Doe",
   "email": "john@example.com",
   "whatsapp_phone_number": "+5548999990000",
@@ -1076,6 +1079,121 @@ to the query and leaves the virtual body `[]` or collect array unchanged. For mu
 `signerSelf.signMultiple(code, ids, allReachedEnd)` sends `{"document_ids":["d1","d2"]}`. Only pass true
 if the signer reached the end of every document. Both calls return void. A missing required declaration
 raises `ApiException` with HTTP 400 and code `ScrollToEndRequired`.
+
+### Approvals, handoffs and replacements
+
+On paid plans, add a review before signing and allow a one-time transfer. Use the same options for
+pricing and sending. The two contacts below must already exist in the workspace.
+
+```java
+CreateAssignmentPayload request = new CreateAssignmentPayload().setMethod("virtual")
+    .setSignerIds(List.of("signer-id"))
+    .setApprovers(List.of(new Approver("reviewer-id", "Email")))
+    .setAllowHandoff(true);
+CostEstimate cost = client.assignments.estimateCost(documentId, request);
+if (!Boolean.TRUE.equals(cost.getHasSufficientResources())) {
+    throw new IllegalStateException(cost.getBlockingReason());
+}
+Assignment assignment = client.assignments.create(documentId, request);
+```
+
+The two POST bodies are identical here. Their responses are
+[`CostEstimate` and `Assignment`](API_REFERENCE.md#response-payload-catalog).
+
+```json
+{
+  "method": "virtual",
+  "signers": [{"id": "signer-id"}],
+  "approvers": [{"id": "reviewer-id", "verification_method": "Email"}],
+  "allow_handoff": true
+}
+```
+
+After verification and confirmation, read `GET /signers/workflow?signer-access-code={code}`.
+This request has no body. An approver receives the following data.
+
+```json
+{"role":"approver","handoff":null}
+```
+
+Show the document to the reviewer. Submit only their explicit decision. The approval path sends
+`POST /signers/approve?signer-access-code={code}` with `{"scrolled_to_end":true}` if the reviewer
+reached the end, or `{"scrolled_to_end":false}` otherwise. Honor the document's scroll requirement.
+
+```java
+SignerWorkflow workflow = client.signerSelf.getWorkflow(code);
+if ("approver".equals(workflow.role()) && reviewerConfirmed && (!mustScroll || reachedEnd)) {
+    client.signerSelf.approve(code, reachedEnd);
+}
+```
+
+To reject, call `client.assignments.decline(documentId, assignmentId, code, reason)`. A rejection
+stops the document. Once every reviewer approves, the signers begin their steps.
+
+A signer who can hand off the pending documents receives a preview in the workflow response.
+An envelope can have multiple pending documents. Set `CreateEnvelopePayload.setAllowHandoff(true)`
+when estimating and creating the envelope. Only assignments can have approvers.
+
+```json
+{
+  "role":"signer",
+  "handoff":{
+    "documents":[{"id":"doc-b","name":"Terms.pdf"},{"id":"doc-a","name":"Annex.pdf"}],
+    "channels":["Email"],
+    "credits":0
+  }
+}
+```
+
+Show the preview and obtain the signer's confirmation before transferring. The new recipient
+must have a new address or number for the channel shown. Never reuse the original signing link.
+
+```java
+SignerReplacementPreview scope = client.signerSelf.getWorkflow(signerCode).handoff();
+if (scope != null && signerConfirmedTransfer) {
+    client.signerSelf.handoff(signerCode, scope.documentIds(),
+        new CreateSignerPayload("New Recipient", "recipient@example.com"), "Change of representative");
+}
+```
+
+`POST /signers/handoff?signer-access-code={code}` takes this body for email. For Whatsapp, supply
+`whatsapp_phone_number` through `setWhatsappPhoneNumber` on a recipient created with just a name.
+
+```json
+{
+  "document_ids":["doc-b","doc-a"],
+  "full_name":"New Recipient",
+  "email":"recipient@example.com",
+  "reason":"Change of representative"
+}
+```
+
+A sender uses workspace credentials to select an existing contact. The preview request
+`GET /documents/{documentId}/signers/{signerId}/replacement` takes no body. Its data includes
+the invitation price for the pending step.
+
+```json
+{"documents":[{"id":"doc-b","name":"Terms.pdf"}],"channels":["Email"],"credits":0}
+```
+
+```java
+SignerReplacementPreview preview = client.assignments.previewReplacement("doc-b", "signer-id");
+if (senderConfirmedReplacement) {
+    client.assignments.replaceSigner("doc-b", "signer-id", preview.documentIds(), "new-id",
+        "Change of representative", preview.credits());
+}
+```
+
+`POST /documents/{documentId}/signers/{signerId}/replacement` uses the original signer in the
+path and the new contact in the body. Pass null to omit the credit ceiling.
+
+```json
+{"document_ids":["doc-b"],"signer_id":"new-id","reason":"Change of representative","max_total_credits":0}
+```
+
+Approval, handoff and replacement each return `{"status":200,"message":"","data":[]}` on success.
+On 409, refresh the scope and ask for a new decision. Never replay the old request. Handle
+`document_approved`, `approval_rejected`, `signer_handoff` and `signer_replaced` once per webhook ID.
 
 ## Biometric identity verification
 
@@ -1312,7 +1430,7 @@ client.webhooks.retryDispatch(dispatchId);                          // POST .../
 ```
 
 The receiver gets a JSON `POST` with `{id, event, message, payload, origin, created_at, subject, object,
-account_id}`. See [Webhook deliveries](API_REFERENCE.md#webhook-deliveries) for all 37 event types and their
+account_id}`. See [Webhook deliveries](API_REFERENCE.md#webhook-deliveries) for all 41 event types and their
 event-specific payload keys.
 
 ## Tags

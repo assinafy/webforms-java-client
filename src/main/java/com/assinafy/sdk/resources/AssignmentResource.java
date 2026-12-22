@@ -1,6 +1,7 @@
 package com.assinafy.sdk.resources;
 
 import com.assinafy.sdk.exceptions.ValidationException;
+import com.assinafy.sdk.models.Approver;
 import com.assinafy.sdk.models.Assignment;
 import com.assinafy.sdk.models.AssignmentSignEntry;
 import com.assinafy.sdk.models.CostEstimate;
@@ -9,6 +10,7 @@ import com.assinafy.sdk.models.PaginatedResult;
 import com.assinafy.sdk.models.ResendCostEstimate;
 import com.assinafy.sdk.models.ResendResult;
 import com.assinafy.sdk.models.SignerRef;
+import com.assinafy.sdk.models.SignerReplacementPreview;
 import com.assinafy.sdk.models.ScheduledSend;
 import com.assinafy.sdk.models.SignerCapacity;
 import com.assinafy.sdk.models.SignerIdentityReview;
@@ -16,6 +18,7 @@ import com.assinafy.sdk.models.WhatsappNotification;
 import com.fasterxml.jackson.core.type.TypeReference;
 import okhttp3.OkHttpClient;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -91,7 +94,7 @@ public final class AssignmentResource extends BaseResource {
      * "Email"|"Whatsapp"|"DigitalCertificate"|"IdDocumentFaceMatchBasic",
      * "notification_methods": ["Email"|"Whatsapp"], "step", "sign_as", "embedded"}],
      * "entries", "message", "expires_at", "copy_receiver_ids", "reminder", "require_scroll_to_end",
-     * "max_total_credits"}}. Each signer
+     * "max_total_credits", "allow_handoff", "approvers": [{"id", "verification_method"}]}}. Each signer
      * {@code id} is required; {@code method} defaults to virtual and {@code collect} also requires
      * {@code entries}. For collect creation the API can infer signers from the placed fields.
      * Response {@code data}: the {@link Assignment}.
@@ -141,7 +144,8 @@ public final class AssignmentResource extends BaseResource {
      * {@code POST /documents/{documentId}/assignments/estimate-cost} — estimate the credit cost of an
      * assignment without creating it. Each signer can supply {@code id}, {@code step}, {@code embedded},
      * {@code sign_as}, {@code verification_method} and {@code notification_methods}. Include IDs to price
-     * a signer in two capacities once. Inspect {@link CostEstimate#getHasSufficientResources()} and
+     * a signer in two capacities once. Include signer IDs with {@code approvers}. Estimates also send
+     * {@code allow_handoff} when specified. Inspect {@link CostEstimate#getHasSufficientResources()} and
      * {@link CostEstimate#getBlockingReason()} before creating.
      *
      * @param documentId required document identifier
@@ -154,6 +158,43 @@ public final class AssignmentResource extends BaseResource {
         String docId = requireId(documentId, "Document ID");
         Map<String, Object> body = buildPayload(payload, true);
         return httpPost("/documents/" + docId + "/assignments/estimate-cost", body, CostEstimate.class);
+    }
+
+    /**
+     * {@code GET /documents/{documentId}/signers/{signerId}/replacement} previews a sender replacement.
+     * @param documentId pending document identifier
+     * @param signerId current contact identifier
+     * @return ordered documents, required channels and invitation credits
+     */
+    public SignerReplacementPreview previewReplacement(String documentId, String signerId) {
+        return httpGet(replacementPath(documentId, signerId), SignerReplacementPreview.class);
+    }
+
+    /**
+     * {@code POST /documents/{documentId}/signers/{signerId}/replacement} replaces a pending signer.
+     * @param documentId pending document identifier
+     * @param signerId current contact identifier
+     * @param documentIds all pending IDs in preview order
+     * @param replacementSignerId different workspace contact with the required channels
+     * @param reason plain text explaining the change, up to 255 characters
+     * @param maxTotalCredits non-negative invitation ceiling, or null to omit
+     */
+    public void replaceSigner(String documentId, String signerId, List<String> documentIds,
+                              String replacementSignerId, String reason, BigDecimal maxTotalCredits) {
+        String path = replacementPath(documentId, signerId);
+        Map<String, Object> body = transferBody(documentIds, reason);
+        body.put("signer_id", requireId(replacementSignerId, "Replacement signer ID"));
+        if (signerId.equals(replacementSignerId)) {
+            throw new ValidationException("Choose a different replacement signer");
+        }
+        validateCreditCeiling(maxTotalCredits);
+        if (maxTotalCredits != null) body.put("max_total_credits", maxTotalCredits);
+        httpPostVoid(path, body);
+    }
+
+    private String replacementPath(String documentId, String signerId) {
+        return "/documents/" + requireId(documentId, "Document ID")
+                + "/signers/" + requireId(signerId, "Signer ID") + "/replacement";
     }
 
     /**
@@ -370,7 +411,7 @@ public final class AssignmentResource extends BaseResource {
         return signerPath(documentId, assignmentId, signerId) + "/identity-verification";
     }
 
-    private static Map<String, Object> buildPayload(CreateAssignmentPayload payload, boolean estimate) {
+    private Map<String, Object> buildPayload(CreateAssignmentPayload payload, boolean estimate) {
         if (payload == null) {
             throw new ValidationException("Assignment payload is required");
         }
@@ -395,6 +436,11 @@ public final class AssignmentResource extends BaseResource {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("method", method);
         if (!signerRefs.isEmpty()) body.put("signers", signerRefs);
+        if (payload.getAllowHandoff() != null) body.put("allow_handoff", payload.getAllowHandoff());
+        if (payload.getApprovers() != null && !payload.getApprovers().isEmpty()) {
+            validateApprovers(payload.getApprovers(), signerRefs);
+            body.put("approvers", payload.getApprovers());
+        }
         if (!estimate) {
             if (payload.getMaxTotalCredits() != null) {
                 validateCreditCeiling(payload.getMaxTotalCredits());
@@ -414,6 +460,23 @@ public final class AssignmentResource extends BaseResource {
             body.put("entries", payload.getEntries());
         }
         return body;
+    }
+
+    private void validateApprovers(List<Approver> approvers, List<SignerRef> signers) {
+        Set<String> ids = new HashSet<>();
+        for (SignerRef signer : signers) {
+            if (signer.getId() != null) ids.add(requireId(signer.getId(), "Signer ID"));
+        }
+        if (ids.isEmpty()) throw new ValidationException("Approvals require an explicit signer");
+        for (Approver approver : approvers) {
+            if (approver == null || !ids.add(requireId(approver.id(), "Approver ID"))) {
+                throw new ValidationException("Approvers must be distinct from signers and each other");
+            }
+            String method = approver.verificationMethod();
+            if (method != null && !"Email".equals(method) && !"Whatsapp".equals(method)) {
+                throw new ValidationException("Approver verification must use Email or Whatsapp");
+            }
+        }
     }
 
     static ValidationException digitalCertificateRequiresVirtualMethod(String method) {

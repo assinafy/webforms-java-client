@@ -6,11 +6,13 @@ import com.assinafy.sdk.models.CertifiedCopy;
 import com.assinafy.sdk.exceptions.ValidationException;
 import com.assinafy.sdk.models.AcceptTermsResponse;
 import com.assinafy.sdk.models.ConfirmSignerDataPayload;
+import com.assinafy.sdk.models.CreateSignerPayload;
 import com.assinafy.sdk.models.DocumentDetails;
 import com.assinafy.sdk.models.IdentityVerificationSession;
 import com.assinafy.sdk.models.IdentityVerificationStatus;
 import com.assinafy.sdk.models.PaginatedResult;
 import com.assinafy.sdk.models.Signer;
+import com.assinafy.sdk.models.SignerWorkflow;
 import com.assinafy.sdk.models.VerifyEmailResponse;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -51,6 +53,42 @@ public final class SignerSelfResource extends BaseResource {
      */
     public Signer getSelf(String signerAccessCode) {
         return httpGet("/signers/self", signerAccessCodeQuery(signerAccessCode), Signer.class);
+    }
+
+    /**
+     * {@code GET /signers/workflow} reads a verified participant's role and pending handoff scope.
+     * @param signerAccessCode participant credential
+     * @return role and optional handoff preview
+     */
+    public SignerWorkflow getWorkflow(String signerAccessCode) {
+        return httpGet("/signers/workflow", signerAccessCodeQuery(signerAccessCode), SignerWorkflow.class);
+    }
+
+    /**
+     * {@code POST /signers/approve} records an approver's decision without signing.
+     * @param signerAccessCode verified approver credential
+     * @param scrolledToEnd true only after the approver reaches the end of the document
+     */
+    public void approve(String signerAccessCode, boolean scrolledToEnd) {
+        httpPostVoid("/signers/approve", Map.of("scrolled_to_end", scrolledToEnd),
+                signerAccessCodeQuery(signerAccessCode));
+    }
+
+    /**
+     * {@code POST /signers/handoff} transfers the pending scope once and expires the original links.
+     * @param signerAccessCode verified signer credential
+     * @param documentIds all pending IDs in the order returned by the workflow
+     * @param recipient new contact with full name and required email or WhatsApp number. Government ID is omitted.
+     * @param reason plain text explaining the transfer, up to 255 characters
+     */
+    public void handoff(String signerAccessCode, List<String> documentIds, CreateSignerPayload recipient,
+                        String reason) {
+        Map<String, Object> body = transferBody(documentIds, reason);
+        body.putAll(signerContact(recipient));
+        if (!body.containsKey("email") && !body.containsKey("whatsapp_phone_number")) {
+            throw new ValidationException("Handoff requires an email or WhatsApp number");
+        }
+        httpPostVoid("/signers/handoff", body, signerAccessCodeQuery(signerAccessCode));
     }
 
     /**
@@ -495,15 +533,6 @@ public final class SignerSelfResource extends BaseResource {
 
     private static boolean startsWith(byte[] bytes, byte[] prefix) {
         return bytes.length >= prefix.length && Arrays.equals(bytes, 0, prefix.length, prefix, 0, prefix.length);
-    }
-
-    private void requireDocumentIds(List<String> documentIds) {
-        if (documentIds == null || documentIds.isEmpty()) {
-            throw new ValidationException("At least one document ID is required");
-        }
-        for (String documentId : documentIds) {
-            requireId(documentId, "Document ID");
-        }
     }
 
     /**

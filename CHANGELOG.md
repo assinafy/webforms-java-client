@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [2.18.0] - 2026-12-22
+
+### Added
+- Include approvers in assignment estimates, immediate invitations and scheduled sends. Read a verified
+  participant’s workflow and record an approval without signing.
+- Enable one-time signer handoffs on assignments and envelopes. Preview the pending documents and
+  invitation cost before replacing a signer with a workspace contact.
+
 ## [2.17.0] - 2026-12-18
 
 ### Added

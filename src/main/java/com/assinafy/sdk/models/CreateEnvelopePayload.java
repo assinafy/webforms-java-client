@@ -21,6 +21,9 @@ public final class CreateEnvelopePayload {
     @JsonProperty("max_total_credits")
     private BigDecimal maxTotalCredits;
 
+    @JsonProperty("allow_handoff")
+    private Boolean allowHandoff;
+
     @JsonProperty("reminder")
     private String reminder;
 
@@ -32,6 +35,22 @@ public final class CreateEnvelopePayload {
 
     /** Creates an empty model. */
     public CreateEnvelopePayload() {}
+
+    /**
+     * Returns the one-time transfer setting.
+     * @return true when enabled, false when disabled, or null to omit
+     */
+    public Boolean getAllowHandoff() { return allowHandoff; }
+
+    /**
+     * Allows eligible verified signers to transfer their pending documents once.
+     * @param value true to enable on a paid plan, false to disable, or null to omit
+     * @return this payload
+     */
+    public CreateEnvelopePayload setAllowHandoff(Boolean value) {
+        allowHandoff = value;
+        return this;
+    }
 
     /**
      * Returns invitation name, 1–255 characters without a less-than sign.

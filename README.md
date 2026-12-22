@@ -16,16 +16,15 @@ O SDK exige Java 25+, Maven 3.9.16+ quando usado com Maven e TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.17.0</version>
+    <version>2.18.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.17.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.18.0'
 ```
 
 Se a versão não estiver no Maven Central, use o [GitHub Packages](docs/INSTALLATION.md#github-packages).
-As versões disponíveis no Maven Central não exigem credenciais.
 
 ## Configuração do cliente
 
@@ -37,15 +36,12 @@ AssinafyClient client = new AssinafyClient(new AssinafyClientOptions()
     .setApiKey(System.getenv("ASSINAFY_API_KEY"))
     .setAccountId(System.getenv("ASSINAFY_ACCOUNT_ID"))
     .setAcceptLanguage("pt-BR")
-    .setTimeoutMs(30_000)
     .setMaxRetries(2));
 ```
 
-Quando ambos existem, a chave de API tem preferência sobre o bearer token. `maxRetries` vale apenas para
-leituras seguras que recebem 429/503; uploads e mutações são enviados uma única vez. A URL de produção é
-`https://api.assinafy.com.br/v1`. Endpoints binários devolvem `byte[]`; listagens paginadas devolvem
-`PaginatedResult<T>`; os demais endpoints JSON desembalam o envelope da API em modelos tipados.
-`ApiException` expõe detalhes da API, OAuth, retry e rate limit.
+A chave de API tem prioridade sobre o bearer token em `https://api.assinafy.com.br/v1`. Apenas leituras
+seguras são repetidas em 429/503. Mutações são enviadas uma vez. O SDK retorna modelos tipados,
+`PaginatedResult<T>` ou `byte[]`. Consulte códigos de recusa, erros OAuth e limites em `ApiException`.
 
 ## Fluxo completo de assinatura
 
@@ -76,7 +72,9 @@ if (!Boolean.TRUE.equals(estimate.getHasSufficientResources())) {
 Assignment assignment = client.assignments.create(document.getId(), request);
 ```
 
-As combinações de verificação/notificação suportadas são:
+Em planos pagos, use `setApprovers` para revisão antes da assinatura e `setAllowHandoff(true)` para transferência única.
+Após a verificação, consulte `signerSelf.getWorkflow` e apresente a ação para o papel do participante.
+Veja [aprovações, transferências e substituições](docs/EXAMPLES.md#approvals-handoffs-and-replacements).
 
 | Verificação | Notificação | Requisitos |
 |---|---|---|
@@ -162,8 +160,8 @@ depois. Chaves de API/sessões de usuário podem consultar o segredo. Apps OAuth
 
 ## Conexões OAuth 2.1 de marketplace
 
-Use chaves de API no workspace próprio. Para workspaces de clientes, registre callbacks HTTPS exatos e use
-state com PKCE S256. Valide o `state` e o issuer do callback antes de trocar o código de uso único.
+Para [workspaces de clientes](docs/EXAMPLES.md#1-start-a-connection), cadastre callbacks HTTPS exatos e use PKCE S256.
+Guarde state e verifier por solicitação. Valide o callback e trate recusas antes de trocar o código.
 
 ```java
 String verifier = OAuthResource.generateCodeVerifier();
@@ -173,20 +171,26 @@ String authorizeUrl = client.oauth.authorizationUrl(new OAuthAuthorizationReques
     .setScopes(List.of("documents:read", "documents:write", "offline_access"))
     .setState(state).setCodeVerifier(verifier));
 
+if (!storedState.equals(returnedState) || !"https://auth.assinafy.com.br".equals(returnedIss)
+        || returnedError != null) {
+    throw new IllegalStateException("Invalid OAuth callback");
+}
 OAuthTokens tokens = client.oauth.exchangeAuthorizationCode(
-    "client-id", clientSecret, code, "https://example.com/oauth/callback", verifier);
+    "client-id", clientSecret, code, "https://example.com/oauth/callback", storedVerifier);
 AssinafyClient asUser = new AssinafyClient(
     new AssinafyClientOptions().setToken(tokens.getAccessToken()));
+String workspaceId = asUser.accounts.list().getFirst().getId();
 ```
 
-Guarde tokens atomicamente por workspace. Serialize os refreshes: cada sucesso rotaciona o refresh token e dá
-novos 30 dias. Salve o substituto antes de usá-lo; nunca repita um token após resultado incerto. Revogue o
-token mais recente ao desconectar. Tokens OAuth ficam limitados aos escopos aprovados e a um workspace.
+Guarde ambos os tokens atomicamente por workspace. Faça uma renovação por vez. Cada novo refresh token
+vale 30 dias. Em caso de resultado incerto, reconecte. Ao desconectar, revogue o refresh token mais recente.
 
 ```java
-OAuthTokens renewed = client.oauth.refreshToken("client-id", clientSecret, storedRefreshToken);
-tokenStore.replaceAtomically(renewed);
-client.oauth.revoke("client-id", clientSecret, renewed.getRefreshToken(), "refresh_token");
+if (disconnectRequested) {
+    client.oauth.revoke("client-id", clientSecret, storedRefreshToken, "refresh_token");
+} else if (refreshRequired) {
+    tokenStore.replaceAtomically(workspaceId, client.oauth.refreshToken("client-id", clientSecret, storedRefreshToken));
+}
 ```
 
 ## Build e suporte

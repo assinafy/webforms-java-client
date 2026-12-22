@@ -5,10 +5,12 @@ import com.assinafy.sdk.AssinafyClientOptions;
 import com.assinafy.sdk.exceptions.ApiException;
 import com.assinafy.sdk.exceptions.NetworkException;
 import com.assinafy.sdk.exceptions.ValidationException;
+import com.assinafy.sdk.models.Approver;
 import com.assinafy.sdk.models.ConfirmSignerDataPayload;
 import com.assinafy.sdk.models.CreateAssignmentPayload;
 import com.assinafy.sdk.models.CreateDocumentFromTemplateOptions;
 import com.assinafy.sdk.models.CreateEnvelopePayload;
+import com.assinafy.sdk.models.CreateSignerPayload;
 import com.assinafy.sdk.models.EnvelopeDocumentPayload;
 import com.assinafy.sdk.models.NotificationPolicy;
 import com.assinafy.sdk.models.PushPreferences;
@@ -17,6 +19,7 @@ import com.assinafy.sdk.models.TemplateSigner;
 import com.assinafy.sdk.models.UpdateEnvelopePayload;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -302,6 +305,162 @@ class ExtendedOperationsTest {
         ok("[123]");
         assertThatThrownBy(() -> client.signerSelf.verifyEmail("123456", "code"))
                 .isInstanceOf(NetworkException.class);
+    }
+
+    @Test
+    void pricesAndSendsTheSameReviewersAndHandoffSettings() throws Exception {
+        var payload = new CreateAssignmentPayload().setSignerIds(List.of("s")).setAllowHandoff(true)
+                .setApprovers(List.of(new Approver("a", null), new Approver("b", "Whatsapp")));
+        var expected = JSON.readTree("""
+                {"method":"virtual","signers":[{"id":"s"}],"allow_handoff":true,
+                 "approvers":[{"id":"a"},{"id":"b","verification_method":"Whatsapp"}]}
+                """);
+        ok("{}");
+        client.assignments.estimateCost("d", payload);
+        assertThat(body(request("POST", "/documents/d/assignments/estimate-cost"))).isEqualTo(expected);
+        ok("{}");
+        client.assignments.create("d", payload);
+        assertThat(body(request("POST", "/documents/d/assignments"))).isEqualTo(expected);
+        ok("{}");
+        client.assignments.schedule("d", payload, "2027-02-01T10:00:00Z");
+        var scheduled = (ObjectNode) body(request("POST", "/documents/d/scheduled-sends"));
+        assertThat(scheduled.remove("send_at").asText()).isEqualTo("2027-02-01T10:00:00Z");
+        assertThat(scheduled).isEqualTo(expected);
+
+        ok("{}");
+        client.envelopes.estimateCost(envelope().setAllowHandoff(true));
+        assertThat(body(request("POST", "/accounts/acc/envelopes/estimate-cost"))
+                .required("allow_handoff").booleanValue()).isTrue();
+        ok("{}");
+        client.envelopes.create(envelope().setAllowHandoff(false));
+        assertThat(body(request("POST", "/accounts/acc/envelopes"))
+                .required("allow_handoff")).isEqualTo(JSON.readTree("false"));
+    }
+
+    @Test
+    void verifiedApproverReadsRoleAndApprovesWithBodyDeclaration() throws Exception {
+        ok("""
+                {"role":"approver","handoff":null}
+                """);
+        var workflow = client.signerSelf.getWorkflow("review");
+        assertThat(workflow.role()).isEqualTo("approver");
+        assertThat(workflow.handoff()).isNull();
+        assertNoWorkspaceAuth(request("GET", "/signers/workflow?signer-access-code=review"));
+        ok("""
+                {"current_signer":{"role":"approver"}}
+                """);
+        var signer = client.signerSelf.getSign("review").getCurrentSigner();
+        assertThat(signer.getRole()).isEqualTo("approver");
+        assertThat(signer.getAllowHandoff()).isNull();
+        assertNoWorkspaceAuth(request("GET", "/sign?signer-access-code=review"));
+        ok("[]");
+        client.signerSelf.approve("review", true);
+        var sent = request("POST", "/signers/approve?signer-access-code=review");
+        assertNoWorkspaceAuth(sent);
+        assertThat(body(sent)).isEqualTo(JSON.readTree("{\"scrolled_to_end\":true}"));
+    }
+
+    @Test
+    void handoffPreservesPendingOrderAndOnlySendsContactFields() throws Exception {
+        ok("""
+                {"role":"signer","handoff":{"documents":[{"id":"b","name":"B"},{"id":"a","name":"A"}],
+                 "channels":["Email"],"credits":0}}
+                """);
+        var scope = client.signerSelf.getWorkflow("code").handoff();
+        assertThatThrownBy(() -> scope.documents().clear()).isInstanceOf(UnsupportedOperationException.class);
+        assertNoWorkspaceAuth(request("GET", "/signers/workflow?signer-access-code=code"));
+        assertThat(scope.documents().getFirst().name()).isEqualTo("B");
+        assertThat(scope.channels()).containsExactly("Email");
+        ok("[]");
+        client.signerSelf.handoff("code", scope.documentIds(),
+                new CreateSignerPayload("New Contact", "new@example.com").setGovernmentId("omit"), "Delegate");
+        var sent = request("POST", "/signers/handoff?signer-access-code=code");
+        assertNoWorkspaceAuth(sent);
+        assertThat(body(sent)).isEqualTo(JSON.readTree("""
+                {"document_ids":["b","a"],"full_name":"New Contact","email":"new@example.com","reason":"Delegate"}
+                """));
+
+        server.enqueue(new MockResponse().setResponseCode(409).setBody("{\"status\":409}"));
+        var phone = new CreateSignerPayload("Recipient").setWhatsappPhoneNumber("+5511999990000");
+        assertThatThrownBy(() -> client.signerSelf.handoff("code", List.of("b"), phone, "Delegate"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatusCode()).isEqualTo(409));
+        var stale = request("POST", "/signers/handoff?signer-access-code=code");
+        assertNoWorkspaceAuth(stale);
+        assertThat(body(stale)).isEqualTo(JSON.readTree("""
+                {"document_ids":["b"],"full_name":"Recipient","whatsapp_phone_number":"+5511999990000",
+                 "reason":"Delegate"}
+                """));
+    }
+
+    @Test
+    void senderReplacementUsesWorkspaceAndExactPreviewCeiling() throws Exception {
+        String path = "/documents/d/signers/old/replacement";
+        ok("""
+                {"documents":[{"id":"d","name":"Terms"}],"channels":["Whatsapp"],"credits":0.45}
+                """);
+        var preview = client.assignments.previewReplacement("d", "old");
+        assertThat(request("GET", path).getHeader("X-Api-Key")).isEqualTo("test-key");
+        assertThat(preview.credits()).isEqualByComparingTo("0.45");
+        ok("[]");
+        client.assignments.replaceSigner("d", "old", preview.documentIds(), "new", "Role change", preview.credits());
+        var sent = request("POST", path);
+        assertThat(sent.getHeader("X-Api-Key")).isEqualTo("test-key");
+        assertThat(body(sent)).isEqualTo(JSON.readTree("""
+                {"document_ids":["d"],"signer_id":"new","reason":"Role change","max_total_credits":0.45}
+                """));
+        server.enqueue(new MockResponse().setBody("{\"status\":409,\"message\":\"Changed\"}"));
+        assertThatThrownBy(() -> client.assignments.replaceSigner("d", "old", List.of("d"), "new", "Why", null))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatusCode()).isEqualTo(409));
+        assertThat(body(request("POST", path)).has("max_total_credits")).isFalse();
+    }
+
+    @Test
+    void closedHandoffAndTransientApprovalErrorsAreNotReplayed() throws Exception {
+        ok("""
+                {"current_signer":{"allow_handoff":true}}
+                """);
+        assertThat(client.signerSelf.getSign("code").getCurrentSigner().getAllowHandoff()).isTrue();
+        assertNoWorkspaceAuth(request("GET", "/sign?signer-access-code=code"));
+        server.enqueue(new MockResponse().setResponseCode(410).setBody("{\"status\":410}"));
+        assertThatThrownBy(() -> client.signerSelf.getWorkflow("code"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatusCode()).isEqualTo(410));
+        assertNoWorkspaceAuth(request("GET", "/signers/workflow?signer-access-code=code"));
+        server.enqueue(new MockResponse().setResponseCode(503).setHeader("Retry-After", "0"));
+        assertThatThrownBy(() -> client.signerSelf.approve("review", false))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatusCode()).isEqualTo(503));
+        var sent = request("POST", "/signers/approve?signer-access-code=review");
+        assertNoWorkspaceAuth(sent);
+        assertThat(body(sent)).isEqualTo(JSON.readTree("{\"scrolled_to_end\":false}"));
+        assertThat(server.getRequestCount()).isEqualTo(3);
+    }
+
+    @Test
+    void invalidReviewersAndTransfersFailBeforeSending() {
+        var payload = new CreateAssignmentPayload().setSignerIds(List.of("s"));
+        var reviewer = new Approver("a", null);
+        for (var reviewers : List.of(List.of(reviewer, reviewer), List.of(new Approver("s", "Email")),
+                List.of(new Approver("a", "DigitalCertificate")), List.of(new Approver(" ", null)))) {
+            assertThatThrownBy(() -> client.assignments.estimateCost("d", payload.setApprovers(reviewers)))
+                    .isInstanceOf(ValidationException.class);
+        }
+        assertThatThrownBy(() -> client.assignments.estimateCost("d", payload.setApprovers(List.of(reviewer))
+                .setSigners(List.of(new SignerRef())))).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.signerSelf.getWorkflow(" ")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.signerSelf.approve(null, false)).isInstanceOf(ValidationException.class);
+        var contact = new CreateSignerPayload("Name", "new@example.com");
+        assertThatThrownBy(() -> client.signerSelf.handoff("", List.of("d"), contact, "Why"))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.signerSelf.handoff("c", List.of("d"), new CreateSignerPayload("N"), "Why"))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.signerSelf.handoff("c", List.of("d"), contact, "x".repeat(256)))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.assignments.previewReplacement("d", ".."))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.assignments.replaceSigner("d", "s", List.of("d"), "t", "Why",
+                new BigDecimal("-0.01"))).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.assignments.replaceSigner("d", "s", List.of(), "t", "Why", null))
+                .isInstanceOf(ValidationException.class);
+        assertThat(server.getRequestCount()).isZero();
     }
 
     @Test

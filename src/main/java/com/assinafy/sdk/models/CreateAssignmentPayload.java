@@ -7,7 +7,7 @@ import java.util.List;
  * Options for creating an assignment (or estimating its cost). This is a builder-style holder; the resource
  * serializes it into the wire body ({@code method}, {@code signers[]}, {@code message}, {@code expires_at},
  * {@code copy_receiver_ids}, {@code reminder}, {@code require_scroll_to_end}, {@code max_total_credits},
- * {@code entries}) itself.
+ * {@code entries}, {@code approvers}, {@code allow_handoff}) itself.
  */
 public final class CreateAssignmentPayload {
 
@@ -22,7 +22,41 @@ public final class CreateAssignmentPayload {
     private List<String> copyReceivers;
     private String reminder;
     private Boolean requireScrollToEnd;
+    private Boolean allowHandoff;
+    private List<Approver> approvers;
     private List<?> entries;
+
+    /**
+     * Returns contacts who must approve before the first signing step.
+     * @return approvers, or null if omitted
+     */
+    public List<Approver> getApprovers() { return approvers; }
+
+    /**
+     * Requires approval from every listed contact before signing can start.
+     * @param approvers distinct workspace contacts who do not sign this document
+     * @return this payload
+     */
+    public CreateAssignmentPayload setApprovers(List<Approver> approvers) {
+        this.approvers = approvers;
+        return this;
+    }
+
+    /**
+     * Returns the one-time transfer setting.
+     * @return true when enabled, false when disabled, or null to omit
+     */
+    public Boolean getAllowHandoff() { return allowHandoff; }
+
+    /**
+     * Allows eligible verified signers to transfer their pending documents once.
+     * @param value true to enable on a paid plan, false to disable, or null to omit
+     * @return this payload
+     */
+    public CreateAssignmentPayload setAllowHandoff(Boolean value) {
+        allowHandoff = value;
+        return this;
+    }
 
     /**
      * Returns {@code virtual}, {@code collect}, or {@code null} for the default {@code virtual}.

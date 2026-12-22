@@ -3,6 +3,7 @@ package com.assinafy.sdk.resources;
 import com.assinafy.sdk.exceptions.ApiException;
 import com.assinafy.sdk.exceptions.NetworkException;
 import com.assinafy.sdk.exceptions.ValidationException;
+import com.assinafy.sdk.models.CreateSignerPayload;
 import com.assinafy.sdk.models.PaginatedResult;
 import com.assinafy.sdk.models.PaginationMeta;
 import com.assinafy.sdk.models.Patterns;
@@ -24,6 +25,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -219,6 +221,41 @@ public abstract class BaseResource {
         if (value == null || value.isBlank()) {
             throw new ValidationException(name + " is required");
         }
+    }
+
+    void requireDocumentIds(List<String> documentIds) {
+        if (documentIds == null || documentIds.isEmpty()) {
+            throw new ValidationException("At least one document ID is required");
+        }
+        for (String documentId : documentIds) {
+            requireId(documentId, "Document ID");
+        }
+    }
+
+    Map<String, Object> transferBody(List<String> documentIds, String reason) {
+        requireDocumentIds(documentIds);
+        requireValue(reason, "Transfer reason");
+        if (reason.codePointCount(0, reason.length()) > 255) {
+            throw new ValidationException("Transfer reason must be at most 255 characters");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("document_ids", documentIds);
+        body.put("reason", reason);
+        return body;
+    }
+
+    Map<String, Object> signerContact(CreateSignerPayload payload) {
+        if (payload == null) throw new ValidationException("Signer payload is required");
+        requireValue(payload.getFullName(), "Signer full name");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("full_name", payload.getFullName());
+        if (payload.getEmail() != null && !payload.getEmail().isBlank()) {
+            body.put("email", requireEmail(payload.getEmail(), "Signer email"));
+        }
+        if (payload.getWhatsappPhoneNumber() != null && !payload.getWhatsappPhoneNumber().isBlank()) {
+            body.put("whatsapp_phone_number", payload.getWhatsappPhoneNumber());
+        }
+        return body;
     }
 
     static void validateSignerMethods(String verification, List<String> notifications, Boolean embedded) {

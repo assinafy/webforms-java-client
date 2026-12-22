@@ -63,6 +63,23 @@ public final class Signer {
     @JsonProperty("notification_methods")
     private List<String> notificationMethods;
 
+    private String role;
+
+    @JsonProperty("allow_handoff")
+    private Boolean allowHandoff;
+
+    /**
+     * Returns the current participant's role when supplied on a signing view.
+     * @return {@code approver} for a reviewer, or null when absent
+     */
+    public String getRole() { return role; }
+
+    /**
+     * Returns the sender's permission for a one-time handoff. Check the workflow for current eligibility.
+     * @return permission, or null when absent
+     */
+    public Boolean getAllowHandoff() { return allowHandoff; }
+
     private Integer step;
 
     private Boolean notified;

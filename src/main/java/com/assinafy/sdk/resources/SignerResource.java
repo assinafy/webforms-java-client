@@ -35,9 +35,7 @@ public final class SignerResource extends BaseResource {
      * @return created signer
      */
     public Signer create(CreateSignerPayload payload, String accountId) {
-        validateCreatePayload(payload);
-        String id = accountId(accountId);
-        return createValidated(payload, id);
+        return createValidated(createBody(payload), accountId);
     }
 
     /**
@@ -53,10 +51,10 @@ public final class SignerResource extends BaseResource {
      * @return existing or newly created signer
      */
     public Signer findOrCreate(CreateSignerPayload payload, String accountId) {
-        validateCreatePayload(payload);
+        Map<String, Object> body = createBody(payload);
         String id = accountId(accountId);
 
-        boolean hasEmail = payload.getEmail() != null && !payload.getEmail().isBlank();
+        boolean hasEmail = body.containsKey("email");
         if (hasEmail) {
             Signer existing = findByEmail(payload.getEmail(), id);
             if (existing != null) {
@@ -65,7 +63,7 @@ public final class SignerResource extends BaseResource {
         }
 
         try {
-            return createValidated(payload, id);
+            return createValidated(body, id);
         } catch (ApiException e) {
             // Recover a concurrent duplicate response only when an exact email match can now be found.
             if ((e.getStatusCode() == 400 || e.getStatusCode() == 409) && hasEmail) {
@@ -104,8 +102,8 @@ public final class SignerResource extends BaseResource {
         return create(payload, null);
     }
 
-    private Signer createValidated(CreateSignerPayload payload, String accountId) {
-        return httpPost(accountPath(accountId) + "/signers", normalisePayload(payload), Signer.class);
+    private Signer createValidated(Map<String, Object> body, String accountId) {
+        return httpPost(accountPath(accountId) + "/signers", body, Signer.class);
     }
 
     /**
@@ -261,27 +259,8 @@ public final class SignerResource extends BaseResource {
         return findByEmail(email, null);
     }
 
-    private void validateCreatePayload(CreateSignerPayload payload) {
-        if (payload == null) {
-            throw new ValidationException("Signer payload is required");
-        }
-        if (payload.getFullName() == null || payload.getFullName().isBlank()) {
-            throw new ValidationException("Signer full name is required");
-        }
-        if (payload.getEmail() != null && !payload.getEmail().isBlank()) {
-            requireEmail(payload.getEmail(), "Signer email");
-        }
-    }
-
-    private Map<String, Object> normalisePayload(CreateSignerPayload payload) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("full_name", payload.getFullName());
-        if (payload.getEmail() != null && !payload.getEmail().isBlank()) {
-            body.put("email", payload.getEmail());
-        }
-        if (payload.getWhatsappPhoneNumber() != null && !payload.getWhatsappPhoneNumber().isBlank()) {
-            body.put("whatsapp_phone_number", payload.getWhatsappPhoneNumber());
-        }
+    private Map<String, Object> createBody(CreateSignerPayload payload) {
+        Map<String, Object> body = signerContact(payload);
         if (payload.getGovernmentId() != null && !payload.getGovernmentId().isBlank()) {
             body.put("government_id", payload.getGovernmentId());
         }
