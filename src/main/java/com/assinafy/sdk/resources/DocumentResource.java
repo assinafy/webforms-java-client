@@ -214,7 +214,8 @@ public final class DocumentResource extends BaseResource {
      * {@code GET /accounts/{account_id}/documents/search} — lightweight document search. Returns the same
      * paginated {@link DocumentListItem} shape as {@link #list(Map, String)} but without the expanded
      * {@code assignment}/{@code pages} sub-objects, so it is cheaper for autocomplete/typeahead. Accepts
-     * {@code search}, {@code status}, {@code envelope_id}, {@code expand=awaiting_certification},
+     * {@code search}, {@code status}, {@code method}, {@code tags}, {@code envelope_id},
+     * {@code expand=awaiting_certification},
      * {@code sort}, and pagination ({@code page}, {@code per-page}) query parameters.
      *
      * @param params optional search, status, and pagination values
@@ -262,7 +263,21 @@ public final class DocumentResource extends BaseResource {
      * @return document details
      */
     public DocumentDetails details(String documentId, Map<String, String> params) {
-        return httpGet("/documents/" + requireId(documentId, "Document ID"), params, DocumentDetails.class);
+        return httpGet(documentPath(documentId), params, DocumentDetails.class);
+    }
+
+    /**
+     * {@code GET /documents/{documentId}} with only the signer's access code.
+     * @param documentId document sent to this signer
+     * @param signerAccessCode required signer access code
+     * @return document with only this signer's assignment items
+     */
+    public DocumentDetails detailsAsSigner(String documentId, String signerAccessCode) {
+        return details(documentId, signerAccessCodeQuery(signerAccessCode));
+    }
+
+    private String documentPath(String documentId) {
+        return "/documents/" + requireId(documentId, "Document ID");
     }
 
     /**
@@ -282,7 +297,7 @@ public final class DocumentResource extends BaseResource {
      * @return watcher contacts in stored order, never null
      */
     public List<Signer> listWatchers(String documentId) {
-        return orEmpty(httpGet("/documents/" + requireId(documentId, "Document ID") + "/watchers",
+        return orEmpty(httpGet(documentPath(documentId) + "/watchers",
                 new TypeReference<List<Signer>>() {}));
     }
 
@@ -295,12 +310,12 @@ public final class DocumentResource extends BaseResource {
      * @return saved watcher contacts, never null
      */
     public List<Signer> setWatchers(String documentId, List<String> watcherIds) {
-        String id = requireId(documentId, "Document ID");
+        String path = documentPath(documentId);
         if (watcherIds == null || watcherIds.size() > 10) {
             throw new ValidationException("Watcher IDs must be a list of at most ten contacts");
         }
         for (String watcherId : watcherIds) requireId(watcherId, "Watcher ID");
-        return orEmpty(httpPut("/documents/" + id + "/watchers", Map.of("watcher_ids", watcherIds),
+        return orEmpty(httpPut(path + "/watchers", Map.of("watcher_ids", watcherIds),
                 new TypeReference<List<Signer>>() {}, Map.of()));
     }
 
@@ -310,7 +325,7 @@ public final class DocumentResource extends BaseResource {
      * @return each signer's tracked notifications, including delivered_at and opened_at, never null
      */
     public List<SignerNotificationHistory> notificationHistory(String documentId) {
-        return orEmpty(httpGet("/documents/" + requireId(documentId, "Document ID") + "/notification-history",
+        return orEmpty(httpGet(documentPath(documentId) + "/notification-history",
                 new TypeReference<List<SignerNotificationHistory>>() {}));
     }
 
@@ -383,9 +398,20 @@ public final class DocumentResource extends BaseResource {
      * @return artifact bytes
      */
     public byte[] download(String documentId, String artifactName) {
-        String id = requireId(documentId, "Document ID");
+        String path = documentPath(documentId);
         String artifact = requireId(artifactName != null ? artifactName : "certificated", "Artifact name");
-        return httpGetBinary("/documents/" + id + "/download/" + artifact);
+        return httpGetBinary(path + "/download/" + artifact);
+    }
+
+    /**
+     * {@code GET /documents/{documentId}/download/original} with only the signer's access code.
+     * @param documentId document sent to this signer
+     * @param signerAccessCode required signer access code
+     * @return original PDF bytes
+     */
+    public byte[] downloadOriginalAsSigner(String documentId, String signerAccessCode) {
+        return httpGetBinary(documentPath(documentId) + "/download/original",
+                signerAccessCodeQuery(signerAccessCode));
     }
 
     /**
@@ -417,8 +443,17 @@ public final class DocumentResource extends BaseResource {
      * @return thumbnail bytes
      */
     public byte[] thumbnail(String documentId, String artifact) {
-        return httpGetBinary("/documents/" + requireId(documentId, "Document ID") + "/thumbnail",
-                queryParams("artifact", artifact));
+        return httpGetBinary(documentPath(documentId) + "/thumbnail", queryParams("artifact", artifact));
+    }
+
+    /**
+     * {@code GET /documents/{documentId}/thumbnail} with only the signer's access code.
+     * @param documentId document sent to this signer
+     * @param signerAccessCode required signer access code
+     * @return thumbnail of the original document
+     */
+    public byte[] thumbnailAsSigner(String documentId, String signerAccessCode) {
+        return httpGetBinary(documentPath(documentId) + "/thumbnail", signerAccessCodeQuery(signerAccessCode));
     }
 
     /**
@@ -440,8 +475,22 @@ public final class DocumentResource extends BaseResource {
      * @return page image bytes
      */
     public byte[] downloadPage(String documentId, String pageId, String artifact) {
-        return httpGetBinary("/documents/" + requireId(documentId, "Document ID") + "/pages/"
-                + requireId(pageId, "Page ID") + "/download", queryParams("artifact", artifact));
+        return httpGetBinary(pagePath(documentId, pageId), queryParams("artifact", artifact));
+    }
+
+    /**
+     * {@code GET /documents/{documentId}/pages/{pageId}/download} with only the signer's access code.
+     * @param documentId document sent to this signer
+     * @param pageId page identifier
+     * @param signerAccessCode required signer access code
+     * @return original page image bytes
+     */
+    public byte[] downloadPageAsSigner(String documentId, String pageId, String signerAccessCode) {
+        return httpGetBinary(pagePath(documentId, pageId), signerAccessCodeQuery(signerAccessCode));
+    }
+
+    private String pagePath(String documentId, String pageId) {
+        return documentPath(documentId) + "/pages/" + requireId(pageId, "Page ID") + "/download";
     }
 
     /**
@@ -471,8 +520,7 @@ public final class DocumentResource extends BaseResource {
      * @param documentId required identifier of a document in a deletable status
      */
     public void delete(String documentId) {
-        String id = requireId(documentId, "Document ID");
-        httpDelete("/documents/" + id);
+        httpDelete(documentPath(documentId));
     }
 
     /**
@@ -483,8 +531,7 @@ public final class DocumentResource extends BaseResource {
      * @param unassignedOnly whether to delete only when the document has no assignment
      */
     public void delete(String documentId, boolean unassignedOnly) {
-        String id = requireId(documentId, "Document ID");
-        httpDelete("/documents/" + id, new TypeReference<Object>() {},
+        httpDelete(documentPath(documentId), new TypeReference<Object>() {},
                 Map.of("unassigned_only", Boolean.toString(unassignedOnly)));
     }
 
@@ -499,8 +546,7 @@ public final class DocumentResource extends BaseResource {
      * @return the cancelled document
      */
     public DocumentDetails cancel(String documentId) {
-        return httpPut("/documents/" + requireId(documentId, "Document ID") + "/cancel", null,
-                DocumentDetails.class);
+        return httpPut(documentPath(documentId) + "/cancel", null, DocumentDetails.class);
     }
 
     private static final int MAX_DOCUMENT_NAME_LENGTH = 255;
@@ -515,20 +561,21 @@ public final class DocumentResource extends BaseResource {
      * @return updated document
      */
     public DocumentDetails rename(String documentId, String name) {
-        String id = requireId(documentId, "Document ID");
+        String path = documentPath(documentId);
         if (name == null || name.isBlank()) {
             throw new ValidationException("Document name is required");
         }
         if (name.length() > MAX_DOCUMENT_NAME_LENGTH) {
             throw new ValidationException("Document name must be at most " + MAX_DOCUMENT_NAME_LENGTH + " characters");
         }
-        return httpPatch("/documents/" + id, Map.of("name", name), DocumentDetails.class);
+        return httpPatch(path, Map.of("name", name), DocumentDetails.class);
     }
 
     /**
      * {@code POST /accounts/{account_id}/templates/{template_id}/documents} — generate a document from a
      * template. Each {@link TemplateSigner} binds a template role to a signer; optional {@code name},
-     * {@code message}, {@code expires_at}, {@code editor_fields}, and {@code tags} are taken from {@code options}.
+     * {@code message}, {@code expires_at}, {@code editor_fields}, {@code tags}, {@code team_id},
+     * {@code require_signature_image} and {@code max_total_credits} come from {@code options}.
      * The API derives the assignment method from the template and refuses certificate signers when their role
      * has placed fields. Certificate signers must also be alone in their signing step.
      *
@@ -543,8 +590,7 @@ public final class DocumentResource extends BaseResource {
             CreateDocumentFromTemplateOptions options, String accountId) {
         String tmplId = requireId(templateId, "Template ID");
         validateTemplateSigners(signers, true);
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("signers", signers);
+        Map<String, Object> body = templateBody(signers, options);
         if (options != null) {
             if (options.getTeamId() != null) body.put("team_id", requireId(options.getTeamId(), "Team ID"));
             if (options.getName() != null) body.put("name", options.getName());
@@ -604,6 +650,20 @@ public final class DocumentResource extends BaseResource {
      */
     public CostEstimate estimateCostFromTemplate(String templateId, List<TemplateSigner> signers,
             String accountId) {
+        return estimateCostFromTemplate(templateId, signers, null, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{accountId}/templates/{templateId}/documents/estimate-cost}.
+     * The signature image requirement does not affect the price.
+     * @param templateId required template identifier
+     * @param signers role mappings and signing methods
+     * @param options optional creation settings, of which only {@code require_signature_image} is sent
+     * @param accountId workspace override, or null for the client default
+     * @return template-generation credit estimate
+     */
+    public CostEstimate estimateCostFromTemplate(String templateId, List<TemplateSigner> signers,
+            CreateDocumentFromTemplateOptions options, String accountId) {
         String tmplId = requireId(templateId, "Template ID");
         validateTemplateSigners(signers, false);
         List<Map<String, Object>> priced = signers.stream().map(signer -> {
@@ -619,7 +679,7 @@ public final class DocumentResource extends BaseResource {
             return item;
         }).toList();
         return httpPost(accountPath(accountId) + "/templates/" + tmplId + "/documents/estimate-cost",
-                Map.of("signers", priced), CostEstimate.class, Map.of());
+                templateBody(priced, options), CostEstimate.class);
     }
 
     /**
@@ -898,6 +958,15 @@ public final class DocumentResource extends BaseResource {
         return (int) signers.stream().filter(signer -> Boolean.TRUE.equals(signer.getCompleted())).count();
     }
 
+    private static Map<String, Object> templateBody(List<?> signers, CreateDocumentFromTemplateOptions options) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("signers", signers);
+        if (options != null && options.getRequireSignatureImage() != null) {
+            body.put("require_signature_image", options.getRequireSignatureImage());
+        }
+        return body;
+    }
+
     private void validateTemplateSigners(List<TemplateSigner> signers, boolean requireSignerIdentity) {
         if (signers == null || signers.isEmpty()) {
             throw new ValidationException("At least one template signer is required");
@@ -936,12 +1005,12 @@ public final class DocumentResource extends BaseResource {
      * @return activity page
      */
     public PaginatedResult<DocumentActivity> activitiesPage(String documentId, Map<String, String> params) {
-        return httpGetList("/documents/" + requireId(documentId, "Document ID") + "/activities", params,
+        return httpGetList(documentPath(documentId) + "/activities", params,
                 DocumentActivity.class);
     }
 
     private String retentionPath(String documentId) {
-        return "/documents/" + requireId(documentId, "Document ID") + "/retention";
+        return documentPath(documentId) + "/retention";
     }
 
     /**

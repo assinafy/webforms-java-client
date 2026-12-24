@@ -392,6 +392,17 @@ class OAuthResourceTest {
     }
 
     @Test
+    void keepsChallengeScopeWhenTheBodyAlsoReportsInsufficientScope() throws Exception {
+        server.enqueue(json(403, Map.of("error", "insufficient_scope"))
+                .setHeader("WWW-Authenticate", "Bearer error=\"insufficient_scope\", scope=\"openid\""));
+
+        assertThatThrownBy(resource::userInfo).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.getOAuthError()).isEqualTo("insufficient_scope");
+            assertThat(e.getRequiredScope()).isEqualTo("openid");
+        });
+    }
+
+    @Test
     void protectedResourceMetadata_readsTheHostRootDocumentOutsideTheVersionPrefix() throws Exception {
         server.enqueue(json(200, Map.of(
                 "resource", "https://api.assinafy.com.br",

@@ -100,6 +100,7 @@ class UserResourceTest {
                 .setDocumentProcessingFailed(true)
                 .setTemplateProcessingFailed(false)
                 .setSignerWhatsappFailed(true)
+                .setSignerEmailFailed(false)
                 .setContractRenewalNotice(false)
                 .setContractExpiring(true)
                 .setContractExpired(false)
@@ -114,9 +115,10 @@ class UserResourceTest {
         assertThat(MAPPER.readTree(body).fieldNames()).toIterable().containsExactlyInAnyOrder(
                 "DocumentCompleted", "SignerDeclined", "DocumentCancelled", "DocumentAboutToExpire",
                 "DocumentExpired", "DocumentExpirationReset", "DocumentProcessingFailed",
-                "TemplateProcessingFailed", "SignerWhatsappFailed", "ContractRenewalNotice",
+                "TemplateProcessingFailed", "SignerWhatsappFailed", "SignerEmailFailed", "ContractRenewalNotice",
                 "ContractExpiring", "ContractExpired", "ContractRenewed", "PlanLimitNear", "PlanLimitReached");
         assertThat(response.getSignerWhatsappFailed()).isTrue();
+        assertThat(response.getSignerEmailFailed()).isFalse();
         assertThat(response.getTemplateProcessingFailed()).isFalse();
         assertThat(response.getContractRenewalNotice()).isFalse();
         assertThat(response.getContractExpiring()).isTrue();

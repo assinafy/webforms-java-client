@@ -27,6 +27,8 @@ public final class NotificationPreferences {
     private Boolean templateProcessingFailed;
     @JsonProperty("SignerWhatsappFailed")
     private Boolean signerWhatsappFailed;
+    @JsonProperty("SignerEmailFailed")
+    private Boolean signerEmailFailed;
     @JsonProperty("ContractRenewalNotice")
     private Boolean contractRenewalNotice;
     @JsonProperty("ContractExpiring")
@@ -173,6 +175,22 @@ public final class NotificationPreferences {
      */
     public NotificationPreferences setSignerWhatsappFailed(Boolean value) {
         signerWhatsappFailed = value; return this;
+    }
+
+    /**
+     * Returns the preference for alerts about undeliverable signature request emails.
+     * @return whether alerts are enabled, or null when absent
+     */
+    public Boolean getSignerEmailFailed() { return signerEmailFailed; }
+
+    /**
+     * Controls email alerts when a signature request email cannot be delivered.
+     * @param value true to enable, false to disable, or null to leave unchanged
+     * @return this payload
+     */
+    public NotificationPreferences setSignerEmailFailed(Boolean value) {
+        signerEmailFailed = value;
+        return this;
     }
 
     /**

@@ -229,6 +229,7 @@ class AssignmentResourceTest {
         RecordedRequest req = server.takeRequest();
         assertThat(req.getPath()).isEqualTo("/documents/doc-1/assignments");
         assertThat(req.getMethod()).isEqualTo("POST");
+        assertThat(req.getHeader("Idempotency-Key")).isNull();
         assertThat(result.getId()).isEqualTo("assignment-1");
     }
 
@@ -464,11 +465,12 @@ class AssignmentResourceTest {
                 .setMessage("not part of estimate")
                 .setExpiresAt("2027-01-01T00:00:00Z")
                 .setCopyReceivers(List.of("copy-1"))
-                .setReminder("daily").setRequireScrollToEnd(true));
+                .setReminder("daily").setRequireScrollToEnd(true).setRequireSignatureImage(true));
 
         assertThat(server.takeRequest().getBody().readUtf8())
                 .contains("\"method\":\"virtual\"", "\"signers\"")
-                .doesNotContain("message", "expires_at", "copy_receiver_ids", "reminder", "require_scroll_to_end");
+                .doesNotContain("message", "expires_at", "copy_receiver_ids", "reminder",
+                        "require_scroll_to_end", "require_signature_image");
     }
 
     @Test

@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-12-24
+
+### Added
+- Recover an assignment by passing a document-scoped idempotency key to `assignments.create`.
+- Require a saved signature image for virtual signing on assignments, envelopes, template documents
+  and the upload helper. Scheduled sends preserve the setting.
+- Read document details, the original PDF, thumbnails and page images with a signer access code.
+  Filter and paginate compact signer searches with signer or workspace credentials.
+- Read and update `SignerEmailFailed` to receive email delivery failure alerts.
+
+### Fixed
+- Keep the required OAuth scope when both the response body and the authentication challenge
+  report `insufficient_scope`.
+
+### Changed
+- Update Okio to 3.19.0.
+
 ## [2.18.0] - 2026-12-22
 
 ### Added

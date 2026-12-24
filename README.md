@@ -2,9 +2,8 @@
 
 *Português · [Read in English](README.en.md)*
 
-Cliente Java 25 para as operações da [API Assinafy](https://api.assinafy.com.br/v1/docs) feitas com API key ou OAuth;
-login, senhas, dois fatores e API keys ficam no app Assinafy. O nome
-`webforms` é histórico; novas integrações também devem considerar `com.assinafy:assinafy-sdk`.
+Cliente Java 25 para a [API Assinafy](https://api.assinafy.com.br/v1/docs). Use uma chave de API ou OAuth.
+Gerencie login, senhas, MFA e chaves no Assinafy. Novas integrações também podem usar `com.assinafy:assinafy-sdk`.
 
 Consulte a [referência](docs/API_REFERENCE.md), os [exemplos](docs/EXAMPLES.md) e a [instalação](docs/INSTALLATION.md).
 
@@ -16,12 +15,12 @@ O SDK exige Java 25+, Maven 3.9.16+ quando usado com Maven e TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.18.0</version>
+    <version>2.19.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.18.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.19.0'
 ```
 
 Se a versão não estiver no Maven Central, use o [GitHub Packages](docs/INSTALLATION.md#github-packages).
@@ -56,20 +55,21 @@ DocumentContractResult terms = client.contracts.set(document.getId(), new Docume
     .setStartDate("2026-11-01").setEndDate("2027-10-31"));
 ```
 
-Crie ou reutilize um signatário da conta e estime o assignment exato antes de criá-lo.
+Crie ou reutilize o signatário e estime o custo. Guarde uma chave única (`savedKey`) por documento antes
+do envio. Reutilize-a apenas para [recuperar uma resposta perdida](docs/API_REFERENCE.md#assignment-create-and-estimate).
 
 ```java
 Signer signer = client.signers.findOrCreate(
     new CreateSignerPayload("Signatário Exemplo", "signer@example.com"));
 
-CreateAssignmentPayload request = new CreateAssignmentPayload().setMethod("virtual").setSigners(List.of(
-    SignerRef.of(signer.getId()).setVerificationMethod("Email")
-        .setNotificationMethods(List.of("Email")).setStep(1)));
+SignerRef recipient = SignerRef.of(signer.getId()).setVerificationMethod("Email")
+    .setNotificationMethods(List.of("Email")).setStep(1);
+var request = new CreateAssignmentPayload().setMethod("virtual").setSigners(List.of(recipient));
 CostEstimate estimate = client.assignments.estimateCost(document.getId(), request);
 if (!Boolean.TRUE.equals(estimate.getHasSufficientResources())) {
     throw new IllegalStateException(estimate.getBlockingReason());
 }
-Assignment assignment = client.assignments.create(document.getId(), request);
+Assignment assignment = client.assignments.create(document.getId(), request, savedKey);
 ```
 
 Em planos pagos, use `setApprovers` para revisão antes da assinatura e `setAllowHandoff(true)` para transferência única.
@@ -102,12 +102,10 @@ if (termsAccepted && signerConfirmed && (!mustScroll || reachedEnd)) {
 }
 ```
 
-Use `request.setRequireScrollToEnd(true)` antes da criação para exigir a rolagem. Defina `reachedEnd` como
-verdadeiro apenas quando a página detectar que o signatário chegou ao fim deste documento.
-
-Para `collect`, envie a assinatura e a rubrica com `uploadSignature`. Envie [a opção escolhida e o valor
-booleano da caixa de seleção](docs/EXAMPLES.md#field-definitions) com os demais campos. Para biometria, consulte `getIdentityVerification` e obtenha consentimento explícito
-antes de `startIdentityVerification`. Veja o [fluxo](docs/EXAMPLES.md#signer-facing-authorised-via-signer-access-code-query-param).
+Antes de enviar, use `setRequireScrollToEnd(true)` para exigir a rolagem e só marque `reachedEnd` quando o
+signatário chegar ao fim. Use `setRequireSignatureImage(true)` para exigir uma [imagem de assinatura](docs/EXAMPLES.md#signature-images)
+no modo virtual. Em `collect`, envie assinatura, rubrica e [valores dos campos](docs/EXAMPLES.md#field-definitions).
+Na biometria, consulte `getIdentityVerification` e obtenha consentimento antes de `startIdentityVerification`.
 Aguarde a certificação por webhook ou consulta. Para assinatura qualificada, solicite `pades`.
 
 ```java
@@ -117,12 +115,11 @@ if ("certificated".equals(current.getStatus())) {
 }
 ```
 
-Para restringir a visibilidade desde o envio, passe `teamId` e a conta a `documents.upload`.
-Os documentos herdam a equipe do modelo. Use `teams.moveTemplate` para alterá-la nos próximos envios.
-Veja [equipes, identidade do workspace e acesso](docs/EXAMPLES.md#teams-and-workspace-identity).
-
-Use `expand=awaiting_certification` na busca para identificar documentos assinados que aguardam certificação.
-Se `getReadable()` retornar `false` na lista do signatário, oriente-o a usar o link do próprio documento.
+Passe `teamId` e a conta a `documents.upload` para restringir o acesso. Documentos herdam a
+[equipe do modelo](docs/EXAMPLES.md#teams-and-workspace-identity). Use `teams.moveTemplate` para envios futuros.
+Busque com `expand=awaiting_certification` para localizar documentos assinados que aguardam certificação.
+Use o código do signatário para [buscar e ler originais](docs/EXAMPLES.md#signer-documents). Se `getReadable()`
+for falso, oriente-o a abrir o link do documento. Ative `setSignerEmailFailed(true)` para alertas de falha de entrega.
 
 Em planos compatíveis, o proprietário pode [configurar a retenção](docs/EXAMPLES.md#document-retention)
 ou preservar um documento com `client.documents.keep(id)`. Em qualquer plano, restaure documentos ocultos
@@ -180,16 +177,18 @@ OAuthTokens tokens = client.oauth.exchangeAuthorizationCode(
 AssinafyClient asUser = new AssinafyClient(
     new AssinafyClientOptions().setToken(tokens.getAccessToken()));
 String workspaceId = asUser.accounts.list().getFirst().getId();
+tokenStore.replaceAtomically(workspaceId, tokens);
 ```
 
-Guarde ambos os tokens atomicamente por workspace. Faça uma renovação por vez. Cada novo refresh token
+Confira os escopos concedidos. Faça uma renovação por vez em cada workspace. Cada novo refresh token
 vale 30 dias. Em caso de resultado incerto, reconecte. Ao desconectar, revogue o refresh token mais recente.
 
 ```java
 if (disconnectRequested) {
     client.oauth.revoke("client-id", clientSecret, storedRefreshToken, "refresh_token");
 } else if (refreshRequired) {
-    tokenStore.replaceAtomically(workspaceId, client.oauth.refreshToken("client-id", clientSecret, storedRefreshToken));
+    var rotated = client.oauth.refreshToken("client-id", clientSecret, storedRefreshToken);
+    tokenStore.replaceAtomically(workspaceId, rotated);
 }
 ```
 

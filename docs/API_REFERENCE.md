@@ -49,7 +49,9 @@ Signer-facing methods take a `signerAccessCode` and send it as the `signer-acces
 `null` or blank code is rejected before any request, and a request carrying the code never also carries the
 client's API key or bearer token. Routes that accept either a signer code or workspace credentials have separate
 `...AsWorkspace` methods for the workspace form: `signerSelf.listDocumentsAsWorkspace`,
-`signerSelf.searchDocumentsAsWorkspace`, `fields.validateAsWorkspace`, and `fields.validateMultipleAsWorkspace`. The
+`signerSelf.searchDocumentsAsWorkspace`, `signerSelf.searchDocumentsPageAsWorkspace`, `fields.validateAsWorkspace`
+and `fields.validateMultipleAsWorkspace`. The `documents` resource offers separate `...AsSigner` methods for
+document details, the original PDF, the thumbnail and page images. The
 document verification and public-document lookup/token routes are public. Signer original downloads require a
 signer access code. Certified copies use the separate bearer download token, without workspace credentials. The three
 OAuth endpoints that precede a token are also usable before authentication.
@@ -86,7 +88,8 @@ caller-managed backoff. `getRateLimitLimit()`, `getRateLimitRemaining()`, and `g
 when absent). Past the limit the API answers 429 with `Retry-After` in seconds, surfaced by
 `getRetryAfterSeconds()`. `getOAuthError()` carries the RFC 6749 error code of an OAuth failure, read from a flat
 `{ "error": string, "error_description": string }` body or from a `WWW-Authenticate` challenge; on an
-`insufficient_scope` rejection `getRequiredScope()` names the scope to reconnect with.
+`insufficient_scope` rejection `getRequiredScope()` names the scope to reconnect with. A matching error
+in the body preserves the scope from the challenge. If the codes differ, the body takes precedence.
 `ApiException.getErrors()` lists the response's field-level refusals as `FieldError(field, code, message)`
 records (empty when the refusal names no field). `ValidationException.getErrors()` returns client-side
 validation details when present.
@@ -233,6 +236,7 @@ Use `setSigners(List<SignerRef>)` when setting verification, notification, capac
   "copy_receiver_ids": ["signer-id"],
   "reminder": "daily | weekly",
   "require_scroll_to_end": true,
+  "require_signature_image": true,
   "max_total_credits": 1.25
 }
 ```
@@ -253,7 +257,27 @@ The estimate endpoint accepts `method`, `signers`, `entries`, `approvers` and `a
 non-empty `signers`; a collect estimate requires non-empty `signers` and `entries`. Each estimate signer
 accepts the same fields as creation. Signer IDs are optional for estimates without approvers. Include them to price a contact
 signing in two capacities once. Estimates omit `message`, `expires_at`, `copy_receiver_ids`, `reminder`,
-`require_scroll_to_end` and `max_total_credits`.
+`require_scroll_to_end`, `require_signature_image` and `max_total_credits`.
+
+For immediate creation, `assignments.create(documentId, payload, idempotencyKey)` sends the key as an
+`Idempotency-Key` header. Save a unique case-sensitive key per document before sending. If the response
+is lost, explicitly submit the same key to retrieve the current `Assignment` without another charge or
+invitation. The key never expires and the first successful request determines the assignment. An in-flight
+request can return HTTP 409 `IdempotencyKeyInUse`. Without a key, read `documents.details(documentId)`
+to check for an assignment. A document can have only one. OAuth callers need `documents:write` to send
+and `documents:read` for the key to take effect. Scheduling and estimates take no key.
+
+`setRequireSignatureImage(true)` requires a saved signature image for virtual signing. False disables this
+requirement and null omits the field. Set it on `CreateAssignmentPayload`, `UploadAndRequestSignaturesOptions`,
+`CreateEnvelopePayload` or `CreateDocumentFromTemplateOptions`. Scheduled assignments and envelopes retain
+the setting. Every document added to an envelope inherits it. The setting does not change the price.
+Collect signing always requires both a signature and initials. Digital certificate signers need neither.
+
+A missing signature returns HTTP 400 `SignatureMissing` for single or multiple signing. Missing collect
+initials return `InitialsMissing`. Read `signerSelf.getSelf(code)` for `has_signature`, `has_initial` and
+`is_signature_reusable`. An existing image counts. Obtain the signer's choice before reusing or replacing it.
+`uploadSignature` stores one PNG or JPEG per type for future signatures. Omit `reuse` to leave the preference
+unchanged. A completed signature retains the images used at signing. See the [image flow](EXAMPLES.md#signature-images).
 
 `setRequireScrollToEnd(true)` applies to immediate and scheduled assignments. False or omission leaves
 scrolling optional. Read `getSign(code, null, "require_scroll_to_end", null)` before signing. An open
@@ -386,20 +410,25 @@ bearer token.
 
 | Scope | Grants |
 |---|---|
-| `documents:read` | Read documents, their pages, tags, signers, assignments, and activity |
-| `documents:write` | Create, update, and delete documents and manage their signers and assignments |
-| `templates:read` | Read templates, their pages, roles, fields, and tags |
-| `templates:write` | Create, update, and delete templates and their contents |
-| `account:read` | Read the workspace profile, branding, signing features, statistics and webhook endpoints |
+| `documents:read` | Read documents, envelopes, contracts, signers, assignments, activity, fields, tags, notifications, webhook event types and dispatch history |
+| `documents:write` | Manage documents, envelopes, contracts, signers, assignments, fields and tags. Estimate costs, validate fields, schedule sends and file documents or envelopes under teams |
+| `documents:read` and `documents:write` | List scheduled sends and recover an assignment by idempotency key |
+| `templates:read` | Read templates and their roles and fields |
+| `templates:write` | Generate a document from a template, estimate the cost or move the template to a team |
+| `account:read` | Read the workspace profile, branding, signing features, statistics, webhook subscription and endpoints |
 | `teams:read` | List workspace teams |
 | `teams:write` | Administer teams, members and bulk moves as a workspace owner |
-| `webhooks:write` | Create, update, and delete workspace webhook endpoints; creation and rotation return a signing secret; retrieval requires an API key or user session |
+| `webhooks:write` | Manage subscriptions and endpoints, test delivery, retry a dispatch and rotate a signing secret |
 | `openid` | Identify the user and enable `GET /oauth/userinfo` |
 | `profile` | Include the user's name in the `id_token` and userinfo claims |
 | `email` | Include the user's email and its verification status in those claims |
 | `offline_access` | Receive a refresh token; never appears in the granted `scope` of an access token |
 
-OAuth cannot access billing, workspace identity, account lifecycle or credential reach, regardless of scope.
+`accounts.list()` needs no particular scope and returns just the authorized workspace. Third-party OAuth
+apps cannot manage billing, workspace identity or lifecycle, credential reach, personal preferences,
+notification policy, retention, watchers, embed sessions, signer replacements or biometric evidence and
+decisions. Reading an existing webhook secret requires an API key or user session. Save the secret returned
+when signing is enabled or the key rotates.
 
 On the redirect URI, verify `state` against the stored value and `iss` against
 `https://auth.assinafy.com.br` before using the code. The code is single-use and expires 60 seconds after
@@ -478,6 +507,7 @@ also accepts a JSON number. Signature and initial fields use stored images. The 
   "message": "Please sign",
   "expires_at": "2026-12-31T23:59:59Z",
   "team_id": "team-id",
+  "require_signature_image": true,
   "max_total_credits": 2.50,
   "tags": ["Contract", "Generated"]
 }
@@ -485,7 +515,8 @@ also accepts a JSON number. Signature and initial fields use stored images. The 
 
 Creation requires `role_id` and either `id` or `email` for each signer role. When `id` is absent, the API
 reuses the account signer with that email or creates one using `name` and optional `whatsapp_phone_number`.
-When both are sent, `id` wins. Estimation sends each signer as
+When both are sent, `id` wins. The four-argument `estimateCostFromTemplate` sends only the optional
+`require_signature_image` setting from `options` along with `signers`. Estimation sends each signer as
 `{ "role_id"*, "verification_method", "notification_methods", "sign_as" }`; signer `id` and `step` are not sent. Template default tags are always applied and `tags` are
 merged on top. Use `new TemplateEditorField(fieldId, value)` with `setTemplateEditorFields`; the untyped
 `setEditorFields(List<?>)` overload remains available for raw maps.
@@ -574,8 +605,7 @@ constructor. The canonical record also exposes `resource`, `is_held`, and `held_
 ### Notification preferences
 
 Personal email preferences are unavailable to third-party OAuth apps.
-`NotificationPreferences` is a partial update request and a complete response. Its 15 case-sensitive boolean
-keys are:
+`NotificationPreferences` is a partial update request and a complete response. The 16 keys are case-sensitive.
 
 ```json
 {
@@ -588,6 +618,7 @@ keys are:
   "DocumentProcessingFailed": true,
   "TemplateProcessingFailed": true,
   "SignerWhatsappFailed": true,
+  "SignerEmailFailed": true,
   "ContractRenewalNotice": true,
   "ContractExpiring": true,
   "ContractExpired": true,
@@ -597,7 +628,8 @@ keys are:
 }
 ```
 
-The two plan switches control monthly email to Free workspace owners as they approach and reach
+`SignerEmailFailed` controls alerts when an invitation email cannot be delivered. It is also a workspace
+policy event and has no corresponding push setting. The two plan switches control monthly email to Free workspace owners as they approach and reach
 the document allowance. They are personal preferences and cannot be set in the workspace event map.
 
 ## Query parameters
@@ -606,7 +638,7 @@ the document allowance. They are personal preferences and cannot be set in the w
 |---|---|
 | Paginated lists | `page`, `per-page` (default 20, maximum 50 unless the endpoint specifies otherwise) |
 | Documents list | `status`, `method` (`virtual\|collect`), `search`, comma-separated tag IDs in `tags` (all IDs must match), `envelope_id`, `sort` (`name` or `updated_at`), pagination |
-| Document search | `expand=awaiting_certification`, `search`, `status`, `envelope_id`, `sort`, pagination |
+| Document search | Same filters and pagination as the document list, plus `expand=awaiting_certification` |
 | Assignments list | `accountId` (set from the account override or client default), `sort`, `page`, `per-page` |
 | Document activities | `sort=id` for oldest first or `sort=-id` for newest first (default), `page`, `per-page`; use `activitiesPage` for metadata |
 | Contracts list | `status` (comma-separated), `counterparty`, `search`, `end_date_from`, `end_date_to`, `ending_within_days`, `external_system`, `external_id`, `sort` (`end_date` or `updated_at`, prefixed with `-` for descending), `expand=document`, pagination |
@@ -614,7 +646,7 @@ the document allowance. They are personal preferences and cannot be set in the w
 | Signers list | `search`, pagination |
 | Templates list | `search`, comma-separated `status` and `tags` (all tag IDs), `sort` (`name`, `updated_at`, prefix `-` for descending), pagination |
 | Tags | `search` on the workspace list. Use `expand` for usage and counts on any tag response |
-| Signer documents | `envelope_id`, pagination, plus `search` on the search route |
+| Signer document list and search | `search`, comma-separated `status`, `method`, `envelope_id`, `tags` (workspace only), `sort`, `page`, `per-page` |
 | Workspace document | `expand=envelope_id,envelope` |
 | Current signer document | `expand=envelope` |
 | Team deletion | `team_id` (omitted, empty or a destination ID) |
@@ -637,7 +669,7 @@ Properties marked nullable or contextual may be null or absent. Date/time string
 | `AccountLogo` | `mime_type` (string or null), `version` (integer), `updated_at` (ISO 8601 or null) |
 | `AccountTheme` | `account_name`, `primary_color`, `secondary_color?`, `logo` |
 | `User` | `id`, `language?`, `name`, `email`, `telephone?`, `government_id?`, `is_email_verified`, `has_accepted_terms`, `is_password_set` (`false` for a social-login-only account), `is_mfa_enabled`, `created_at`, `to_be_deleted_at?` |
-| `NotificationPreferences` | The 15 boolean keys listed above |
+| `NotificationPreferences` | The 16 [email preference keys](#notification-preferences) |
 | `DocumentStatsRow` | `period` (`YYYY-MM` or `YYYY-MM-DD`), `documents_uploaded`, `documents_sent`, `signature_requests`, `signature_requests_notification_email`, `signature_requests_notification_whatsapp`, `signature_requests_notification_bypass`, `signature_requests_verification_email`, `signature_requests_verification_whatsapp`, `signature_requests_verification_bypass`, `signature_requests_verification_digital_certificate`, `signature_requests_viewed`, `signature_requests_completed`, `documents_certified` |
 | `Signer` | `resource`, `language?`, `id`, `full_name`, `email?`, `whatsapp_phone_number?`, `government_id?`, `has_accepted_terms`; contextual fields: `has_signature`, `has_initial`, `is_signature_reusable`, `verification_method`, `identity_verification_status?` (`Pending\|InReview\|Approved\|Declined\|Expired\|Abandoned`), `notification_methods[]`, `step`, `notified`, `completed`, `notification_history[]`, `role?`, `allow_handoff?` |
 | `SignerWorkflow` | `role` (`signer` or `approver`), `handoff` (nullable `SignerReplacementPreview`) |
@@ -781,7 +813,7 @@ copy requests, downloads and resends can return 410. Hash verification can still
 | Operation | SDK method | Request | Return | Statuses |
 |---|---|---|---|---|
 | **GET** `/assignments` | `assignments.list([params][, accountId])` | Pagination + `accountId` | `PaginatedResult<Assignment>` | 200, 400, 401, 403, 404, 500 |
-| **POST** `/documents/{documentId}/assignments` | `assignments.create(documentId, payload)` | Assignment create | `Assignment` | 200, 400, 401, 403, 404, 409, 429, 500, 503 |
+| **POST** `/documents/{documentId}/assignments` | `assignments.create(documentId, payload[, idempotencyKey])` | [Assignment create](#assignment-create-and-estimate), optional `Idempotency-Key` header | `Assignment` | 200, 400, 401, 403, 404, 409, 429, 500, 503 |
 | **POST** `/documents/{documentId}/assignments/estimate-cost` | `assignments.estimateCost(documentId, payload)` | Assignment estimate | `CostEstimate` | 200, 400, 401, 403, 404, 500 |
 | **GET** `/documents/{documentId}/signers/{signerId}/replacement` | `assignments.previewReplacement(documentId, signerId)` | — | `SignerReplacementPreview` | 200, 401, 403, 404, 500 |
 | **POST** `/documents/{documentId}/signers/{signerId}/replacement` | `assignments.replaceSigner(documentId, signerId, documentIds, replacementSignerId, reason, maxTotalCredits)` | [Replacement](#approvals-handoffs-and-replacements) | `void` | 200, 401, 403, 409, 500 |
@@ -812,21 +844,21 @@ copy requests, downloads and resends can return 410. Hash verification can still
 | **POST** `/accounts/{accountId}/documents` | `documents.upload(file[, accountId])` / `upload(bytes, fileName[, accountId])`. For team filing, pass `teamId, accountId` as the last two arguments | Multipart `file` (PDF, DOC, DOCX or ODT) and optional `team_id` | `DocumentDetails` | 200, 400, 401, 403, 404, 500 |
 | **GET** `/accounts/{accountId}/documents/search` | `documents.search(params[, accountId])` | Document-search query | `PaginatedResult<DocumentListItem>` | 200, 400, 401, 403, 404, 500 |
 | **GET** `/documents/statuses` | `documents.statuses()` | — | `List<DocumentStatus>` | 200, 401, 403, 500 |
-| **GET** `/documents/{documentId}` | `documents.details(documentId[, params])` / `get(documentId)` | Optional `expand=envelope_id,envelope` | `DocumentDetails` | 200, 400, 401, 403, 404, 410, 500 |
+| **GET** `/documents/{documentId}` | `documents.details(documentId[, params])` / `get(documentId)` / `detailsAsSigner(documentId, code)` | Optional workspace `expand=envelope_id,envelope` or signer code | `DocumentDetails` | 200, 400, 401, 403, 404, 410, 500 |
 | **DELETE** `/documents/{documentId}` | `documents.delete(documentId[, unassignedOnly])` | Optional `unassigned_only=true\|false` | `void` | 200, 400, 401, 403, 404, 409, 500 |
 | **PUT** `/documents/{documentId}/cancel` | `documents.cancel(documentId)` | — | `DocumentDetails` (status `rejected_by_user`) | 200, 400, 401, 403, 404, 409, 500 |
 | **PATCH** `/documents/{documentId}` | `documents.rename(documentId, name)` | Document rename | `DocumentDetails` | 200, 400, 401, 403, 404, 500 |
-| **GET** `/documents/{documentId}/download/{artifactName}` | `documents.download(documentId[, artifactName])` | Artifact path value | Raw `byte[]` | 200, 400, 401, 403, 404, 410, 500 |
+| **GET** `/documents/{documentId}/download/{artifactName}` | `documents.download(documentId[, artifactName])` / `downloadOriginalAsSigner(documentId, code)` | Artifact path value, `original` only for signer code | Raw `byte[]` | 200, 400, 401, 403, 404, 410, 500 |
 | **GET** `/documents/{documentSignatureHash}/verify` | `documents.verify(hash)` | — | `DocumentVerification` | 200, 500 |
 | **GET** `/documents/{documentId}/activities` | `documents.activities(documentId[, sort])` (first page); `documents.activitiesPage(documentId, params)` | Optional `sort=id\|-id`, `page`, `per-page` (max 50) | `List<DocumentActivity>` / `PaginatedResult<DocumentActivity>` | 200, 401, 403, 404, 500 |
-| **GET** `/documents/{documentId}/thumbnail` | `documents.thumbnail(documentId[, artifact])` | Optional `artifact=certificated` | Raw `byte[]` | 200, 304, 400, 401, 403, 404, 410, 500, 503 |
-| **GET** `/documents/{documentId}/pages/{pageId}/download` | `documents.downloadPage(documentId, pageId[, artifact])` | Optional `artifact=certificated` | Raw `byte[]` | 200, 304, 400, 401, 403, 404, 410, 500, 503 |
+| **GET** `/documents/{documentId}/thumbnail` | `documents.thumbnail(documentId[, artifact])` / `thumbnailAsSigner(documentId, code)` | Optional workspace `artifact=certificated` or signer code | Raw `byte[]` | 200, 304, 400, 401, 403, 404, 410, 500, 503 |
+| **GET** `/documents/{documentId}/pages/{pageId}/download` | `documents.downloadPage(documentId, pageId[, artifact])` / `downloadPageAsSigner(documentId, pageId, code)` | Optional workspace `artifact=certificated` or signer code | Raw `byte[]` | 200, 304, 400, 401, 403, 404, 410, 500, 503 |
 | **GET** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.listTags(documentId[, params][, accountId])` | Optional `expand` | `List<Tag>` | 200, 401, 403, 404, 500 |
 | **PUT** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.replaceTags(documentId, tags[, params][, accountId])` | Tag names and optional `expand` | `List<Tag>` | 200, 400, 401, 403, 404, 500 |
 | **POST** `/accounts/{accountId}/documents/{documentId}/tags` | `documents.appendTags(documentId, tags[, params][, accountId])` | Tag names and optional `expand` | `List<Tag>` | 200, 400, 401, 403, 404, 500 |
 | **DELETE** `/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | `documents.detachTag(documentId, tagId[, accountId])` | — | `boolean` (`detached`) | 200, 401, 403, 404, 500 |
 | **POST** `/accounts/{accountId}/templates/{templateId}/documents` | `documents.createFromTemplate(templateId, signers[, options][, accountId])` | Document from template | `DocumentDetails` | 200, 400, 401, 403, 404, 409, 500 |
-| **POST** `/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | `documents.estimateCostFromTemplate(templateId, signers[, accountId])` | Template estimate | `CostEstimate` | 200, 400, 401, 403, 404, 500 |
+| **POST** `/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | `documents.estimateCostFromTemplate(templateId, signers[, accountId])` or `estimateCostFromTemplate(templateId, signers, options, accountId)` | [Template estimate](#document-from-template) | `CostEstimate` | 200, 400, 401, 403, 404, 500 |
 
 ### Fields — 8 operations
 
@@ -896,8 +928,8 @@ intended application policy; it does not update an existing signer.
 | **PUT** `/signers/stop-reminders` | `signerSelf.stopReminders(signerAccessCode)` | Signer access code; no body | void | 200, 400, 401, 410, 500 |
 | **POST** `/signature` | `signerSelf.uploadSignature(signerAccessCode, bytes, type[, reuse])` | Raw PNG or JPEG + query | `void` | 200, 400, 401, 410, 500 |
 | **GET** `/signature/{signatureType}` | `signerSelf.downloadSignature(signerAccessCode, type)` | Signer access code | Raw `byte[]` | 200, 400, 401, 404, 410, 500 |
-| **GET** `/signers/{signerId}/documents` | `signerSelf.listDocuments(signerId, signerAccessCode[, params])`; workspace form `signerSelf.listDocumentsAsWorkspace(signerId, params)` | Signer access code or workspace credentials; `envelope_id`, `page`, `per-page` | `PaginatedResult<DocumentDetails>` | 200, 400, 401, 403, 404, 410, 500 |
-| **GET** `/signers/{signerId}/documents/search` | `signerSelf.searchDocuments(signerId, signerAccessCode, search[, envelopeId])`; workspace form `signerSelf.searchDocumentsAsWorkspace(signerId, search[, envelopeId])` | Signer access code or workspace credentials; `search`, `envelope_id` | `PaginatedResult<DocumentDetails>` | 200, 400, 401, 403, 404, 410, 500 |
+| **GET** `/signers/{signerId}/documents` | `signerSelf.listDocuments(signerId, signerAccessCode[, params])`; workspace form `signerSelf.listDocumentsAsWorkspace(signerId, params)` | [Signer document filters](#query-parameters) and pagination | `PaginatedResult<DocumentDetails>` | 200, 400, 401, 403, 404, 410, 500 |
+| **GET** `/signers/{signerId}/documents/search` | `signerSelf.searchDocuments(signerId, code, search[, envelopeId])` or `searchDocumentsPage(signerId, code, params)` / `searchDocumentsAsWorkspace(signerId, search[, envelopeId])` or `searchDocumentsPageAsWorkspace(signerId, params)` | [Signer document filters](#query-parameters) and pagination | `PaginatedResult<DocumentDetails>` | 200, 400, 401, 403, 404, 410, 500 |
 | **GET** `/signers/{signerId}/documents/{documentId}/download/{artifactName}` | `signerSelf.downloadDocument(signerId, documentId, "original", signerAccessCode)` | `signer-access-code` query; `original` only | Raw `byte[]` | 200, 302, 400, 401, 403, 404, 410, 500 |
 
 ### Tags — 4 operations
@@ -1015,7 +1047,7 @@ These public methods compose official operations, provide typed aliases, or expo
 |---|---|
 | `AssinafyClient.create(...)` | Builds an API-key client; optional configurator can set timeout, retries, or base URL |
 | `AssinafyClient.fromConfig(map)` | Accepts snake/camel variants for API key, token, account ID, and base URL; API key wins over token |
-| `uploadAndRequestSignatures(options)` | Uploads a PDF, optionally polls until ready, finds or creates signers by email, and creates a virtual assignment; on failure, requests deletion with `unassigned_only=true` while preserving reusable account-scoped signers; returns `UploadAndRequestSignaturesResult` |
+| `uploadAndRequestSignatures(options)` | Uploads a supported document, optionally polls until ready, finds or creates signers by email, and creates a virtual assignment with optional `setRequireSignatureImage(true)`; on failure, requests deletion with `unassigned_only=true` while preserving reusable account-scoped signers; returns `UploadAndRequestSignaturesResult` |
 | `documents.waitUntilReady(id[, maxWaitMs, pollIntervalMs])` | Polls document details until `metadata_ready`, `pending_signature`, or `certificated`; throws on processing failure or timeout |
 | `documents.isFullySigned(id)` | Returns true for `certificated`, a positive completed summary, or a non-empty signer list whose `completed` flags are all true |
 | `documents.getSigningProgress(id)` | Derives `signed`, `total`, `pending`, and `percentage` from the assignment summary, falling back to signer `completed` flags |
@@ -1193,7 +1225,7 @@ Each document lists distinct signer IDs from the envelope. A `collect` document 
 `entries`. Use `setAllowHandoff(true)` to enable a [one-time handoff](#approvals-handoffs-and-replacements)
 for eligible signers. Envelopes do not accept approvers.
 
-Envelope creation accepts a workspace-scoped `Idempotency-Key`; template document creation accepts a
+Envelope creation accepts a workspace-scoped `Idempotency-Key`. Template document creation accepts a
 **template-scoped** key through `CreateDocumentFromTemplateOptions.setIdempotencyKey`. Keys do not expire.
 Reusing a key returns the original result regardless of the new body. An in-progress request returns
 `409 IdempotencyKeyInUse`. The SDK still sends each mutation once; recovery is an explicit caller decision.
@@ -1250,7 +1282,7 @@ message. For ordinary nullable payload fields, null means omitted.
 
 | Model | Complete wire fields |
 |---|---|
-| `CreateEnvelopePayload` | `name: string` (1–255, no `<`), `message?: string`, `max_total_credits?: number`, `allow_handoff?: boolean`, `reminder?: daily\|weekly`, `signers: SignerRef[]` (1–20, distinct, no `step`), `documents: EnvelopeDocumentPayload[]` (1–20) |
+| `CreateEnvelopePayload` | `name: string` (1–255, no `<`), `message?: string`, `max_total_credits?: number`, `allow_handoff?: boolean`, `require_signature_image?: boolean`, `reminder?: daily\|weekly`, `signers: SignerRef[]` (1–20, distinct, no `step`), `documents: EnvelopeDocumentPayload[]` (1–20) |
 | `EnvelopeDocumentPayload` | `id: string`, `method?: virtual\|collect`, `entries?: CollectAssignmentEntry[]` (required for collect), `signer_ids: string[]` (non-empty, distinct), `expires_at?: string` (ISO 8601 or Unix seconds as text), `copy_receiver_ids?: string[]`, `max_total_credits?: number` (add-document only) |
 | `UpdateEnvelopePayload` | `name?: string`, `message?: string\|null`, `document_ids?: string[]` (every current document exactly once) |
 | `DocumentEnvelope` | `resource?: string`, `team_id?: string`, `id: string`, `name: string`, `message?: string`, `documents: EnvelopeDocument[]`, `counts: map<string,integer>\|null`, `signing_urls: SigningUrl[]`, `created_at: ISO8601` |
@@ -1269,8 +1301,8 @@ message. For ordinary nullable payload fields, null means omitted.
 | `WebhookSecretRotation` | `secret: string`, `previous_secret_expires_at: ISO8601\|null` |
 
 `SignerRef` and `TemplateSigner` also accept `embedded?: boolean`. `SigningUrl` returns `embedded?: boolean`
-and a null URL for embedded signers. Assignment creation and `CreateDocumentFromTemplateOptions` accept
-`max_total_credits`; template options additionally carry `idempotencyKey` as a header, never a JSON property.
+and a null URL for embedded signers. Assignment and template creation accept `max_total_credits` and
+`require_signature_image`. The [assignment key](#assignment-create-and-estimate) is scoped to one document.
 
 `WorkspaceAccount.signing_features`, requested with `accounts.get(Map.of("expand", "signing_features"), accountId)`,
 contains boolean `DigitalCertificate`, `VerificationIdDocumentFaceMatchBasic`, `WhatsappNotification`,
@@ -1278,7 +1310,11 @@ contains boolean `DigitalCertificate`, `VerificationIdDocumentFaceMatchBasic`, `
 `documents.details(id, params)` supports `expand=envelope_id,envelope`. The expanded envelope is its ID/name;
 other `DocumentEnvelope` components are null. `contracts.related(id, params, accountId)` supports `expand=document`.
 `documents.thumbnail(id, artifact)` and `downloadPage(id, pageId, artifact)` render the signed document with
-`certificated`; any other value, or null, renders the original.
+`certificated` for workspace callers. Signer codes can only read original renders. `detailsAsSigner`
+returns only the signer's own assignment items and omits `signers`, `signing_urls`, `copy_receivers` and
+`summary`. The signer list and compact search honor the current signing step and envelope. Use
+`sort=name` or `sort=updated_at` with an optional `-` prefix for descending order. Multiple statuses
+match any listed status. Workspace tag filters require every listed tag. See [signer documents](EXAMPLES.md#signer-documents).
 
 ### Embedded signing
 
@@ -1325,7 +1361,7 @@ use the delivered token for a certified/PAdES copy. Copy-receiver download token
 
 Usage, personal email/push preferences, workspace notification policies, watchers, embed origins and embed-session creation are
 unavailable to third-party OAuth applications regardless of scopes. Only workspace owners update the policy.
-The policy's event map contains the 13 document and contract email keys plus `SignerViewed`, `SignerSigned`
+The policy's event map contains the 14 document and contract email keys plus `SignerViewed`, `SignerSigned`
 and `SignerIdentityReviewRequired`. False suppresses an event on all channels for the workspace, except
 identity-review email, which is always sent. `owners_receive_all` enables owners' push alerts for members'
 documents; personal preferences still apply. Unknown event keys, null/non-boolean values and empty updates
@@ -1374,7 +1410,8 @@ scheduling member, or active owners if that member left. No other member imperso
 workspace's daily signer email limit holds a pending send back, `next_attempt_at` says when it is retried. Only pending jobs
 can be cancelled or sent; other states return 409. Scheduling has no idempotency-key support and the SDK
 never retries these mutations. List returns all statuses, newest first, with header pagination (20 per page
-by default). OAuth needs `documents:write` for all five scheduling operations, including listing.
+by default). Request `documents:write` to schedule, cancel or send now. Request both `documents:read` and
+`documents:write` for `scheduledSends.list`, which also exposes failure reasons.
 
 Complete unwrapped `ScheduledSend` response:
 

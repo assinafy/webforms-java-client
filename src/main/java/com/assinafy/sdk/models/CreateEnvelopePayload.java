@@ -24,6 +24,9 @@ public final class CreateEnvelopePayload {
     @JsonProperty("allow_handoff")
     private Boolean allowHandoff;
 
+    @JsonProperty("require_signature_image")
+    private Boolean requireSignatureImage;
+
     @JsonProperty("reminder")
     private String reminder;
 
@@ -35,6 +38,24 @@ public final class CreateEnvelopePayload {
 
     /** Creates an empty model. */
     public CreateEnvelopePayload() {}
+
+    /**
+     * Returns the signature image requirement.
+     * @return true if required, false if disabled, or null if omitted
+     */
+    public Boolean getRequireSignatureImage() { return requireSignatureImage; }
+
+    /**
+     * Requires a saved signature image before virtual signing.
+     * Applies to every document, including later additions.
+     * Digital certificate signers are exempt.
+     * @param required true to require an image, false to disable, or null to omit
+     * @return this payload
+     */
+    public CreateEnvelopePayload setRequireSignatureImage(Boolean required) {
+        requireSignatureImage = required;
+        return this;
+    }
 
     /**
      * Returns the one-time transfer setting.

@@ -11,6 +11,7 @@ public final class UploadAndRequestSignaturesOptions {
     private String fileName;
     private final List<UploadAndRequestSignaturesSigner> signers;
     private Boolean waitForReady;
+    private Boolean requireSignatureImage;
     private String message;
     private String expiresAt;
     private List<String> copyReceivers;
@@ -62,6 +63,22 @@ public final class UploadAndRequestSignaturesOptions {
      */
     public String getFileName() {
         return fileName != null ? fileName : (file != null ? file.getName() : null);
+    }
+
+    /**
+     * Returns the signature image requirement.
+     * @return true if required, false if disabled, or null if omitted
+     */
+    public Boolean getRequireSignatureImage() { return requireSignatureImage; }
+
+    /**
+     * Requires a saved signature image before virtual signing.
+     * @param required true to require an image, false to disable, or null to omit
+     * @return this options object
+     */
+    public UploadAndRequestSignaturesOptions setRequireSignatureImage(Boolean required) {
+        requireSignatureImage = required;
+        return this;
     }
 
     /**

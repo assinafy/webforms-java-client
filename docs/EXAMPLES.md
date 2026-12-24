@@ -201,7 +201,7 @@ User me = client.users.getSelf();                                              /
 NotificationPreferences current = client.users.getNotificationPreferences();
 NotificationPreferences updated = client.users.updateNotificationPreferences(
     new NotificationPreferences().setDocumentCompleted(true).setSignerDeclined(true)
-        .setPlanLimitNear(true).setPlanLimitReached(true));
+        .setSignerEmailFailed(true).setPlanLimitNear(true).setPlanLimitReached(true));
 List<DocumentStatsRow> crossAccount = client.users.stats(Map.of("granularity", "monthly"));
 
 // Permanent. The explicit ID avoids deleting the client's default workspace by mistake.
@@ -235,7 +235,21 @@ optional `signature_requests_verification_bypass`, `signature_requests_verificat
 `signature_requests_viewed`, `signature_requests_completed`, and `documents_certified`. Daily stats require a
 `month` in `YYYY-MM` form.
 
-A partial PUT merges non-null preferences and returns [all 15 email switches](API_REFERENCE.md#notification-preferences).
+The example sends this partial `PUT /users/self/notification-preferences` body and reads
+[all 16 email switches](API_REFERENCE.md#notification-preferences) from `data`. Omitted keys keep their values.
+
+```json
+{
+  "DocumentCompleted": true,
+  "SignerDeclined": true,
+  "SignerEmailFailed": true,
+  "PlanLimitNear": true,
+  "PlanLimitReached": true
+}
+```
+
+Use `updated.getSignerEmailFailed()` for email delivery failure alerts. The corresponding workspace policy
+key is `SignerEmailFailed`. Use `documents.notificationHistory(documentId)` for individual delivery outcomes.
 `PlanLimitNear` and `PlanLimitReached` control monthly usage notices for Free workspace owners.
 
 ## Document retention
@@ -400,20 +414,15 @@ grant_type=refresh_token
 Public apps omit `client_secret`. The response has the same token fields as the authorization-code
 response above, including a new `refresh_token`. Save both tokens atomically before using the access token.
 A blank or missing access token or a missing, blank or unchanged refresh token raises `ValidationException`.
-Reconnect instead of replaying the old token.
-
+Access tokens last one hour. Serialize the read, refresh and save per connection. Reusing a retired
+refresh token ends the connection. If a timeout, dropped connection or server failure leaves the outcome
+uncertain, reload storage and continue only with a newer token. Otherwise reconnect.
 
 ```java
-// Access tokens last one hour. Refresh with the refresh token saved most recently, and save the NEW one before
-// doing anything else with the response: every refresh retires the previous one, and replaying a retired token
-// ends the whole connection. If the call fails after it may have reached the server (a timeout, a dropped
-// connection, a 5xx), never re-send that token: continue only if the store now holds a newer one, and otherwise
-// ask the user to reconnect.
 String storedRefreshToken = store.load(workspaceId).getRefreshToken();
 OAuthTokens renewed = client.oauth.refreshToken("your-client-id", "your-client-secret", storedRefreshToken);
 store.replaceAtomically(workspaceId, renewed);
 
-// A client keeps the token it was built with: call the API through one built with the renewed access token.
 asUser = new AssinafyClient(new AssinafyClientOptions()
     .setToken(renewed.getAccessToken())
     .setAccountId(workspaceId));
@@ -421,14 +430,17 @@ asUser = new AssinafyClient(new AssinafyClientOptions()
 try {
     asUser.documents.upload(new File("contract.pdf"));
 } catch (ApiException e) {
-    if ("insufficient_scope".equals(e.getOAuthError())) {
-        // Reconnect asking for e.getRequiredScope() as well — not a request to retry.
-        redirectToAuthorize(e.getRequiredScope());
-    } else if (e.getStatusCode() == 401) {
-        // Token expired or revoked: refresh, and if that fails ask the user to connect again.
+    if (!"insufficient_scope".equals(e.getOAuthError()) && !"InsufficientScope".equals(e.getCode())) {
+        throw e;
     }
+    String missing = e.getRequiredScope();
+    redirectToAuthorize(missing == null ? "documents:write" : missing);
 }
 ```
+
+For this upload, `documents:write` is the required permission when the server omits the challenge.
+For other calls, use the [scope table](API_REFERENCE.md#oauth-21-authorization-code-flow). Confirm that
+the application is allowed to request the scope, then start a new authorization with the additional scope.
 
 ### 5. Identify the user, and disconnect
 
@@ -889,48 +901,57 @@ access/verification codes, so resend the invitation.
 
 ### Create — `POST /documents/{documentId}/assignments`
 
+Save a unique key with the document before sending. Pass the same key only to recover this assignment
+after a lost response. The SDK sends a single request per call. The two-argument overload omits the key.
+OAuth integrations need both `documents:write` and `documents:read` to recover by key.
+
 ```java
-Assignment assignment = client.assignments.create(doc.getId(),
-    new CreateAssignmentPayload()
-        .setMethod("virtual")
-        .setSignerStrings(signer1.getId(), signer2.getId())
-        .setMessage("Please review and sign")
-        .setExpiresAt("2026-12-31T23:59:00Z")
-        .setCopyReceivers(List.of(observerId))
-        .setReminder("weekly"));
+var request = new CreateAssignmentPayload().setMethod("virtual")
+    .setSignerStrings(signer.getId()).setMessage("Please review and sign")
+    .setRequireSignatureImage(true).setReminder("weekly");
+Assignment assignment = client.assignments.create(doc.getId(), request, savedKey);
 ```
 
-Request:
+For `savedKey = "agreement-01"`, the header is `Idempotency-Key: agreement-01` and the body is
 
 ```json
 {
   "method": "virtual",
-  "signers": [ { "id": "<signer1>" }, { "id": "<signer2>" } ],
+  "signers": [{"id": "signer-id"}],
   "message": "Please review and sign",
-  "expires_at": "2026-12-31T23:59:00Z",
-  "copy_receiver_ids": ["<observerId>"],
+  "require_signature_image": true,
   "reminder": "weekly"
 }
 ```
 
-Response `data` (abridged — note per-signer `step`, `notified`, `notification_history`):
+The response returns an [Assignment](API_REFERENCE.md#response-payload-catalog). A repeated key returns
+its current state, even if the caller changes the body. HTTP 409 `IdempotencyKeyInUse` means creation is
+still running. HTTP 429 `FreePlanEmailLimit` carries a wait time in `getRetryAfterSeconds()`.
 
 ```json
 {
-  "resource": "assignment",
-  "id": "1031ffc6bdf1a03ed08eb86ffbad",
-  "sender_email": "owner@example.com",
-  "method": "virtual",
-  "expires_at": "2026-12-31T23:59:00Z",
-  "signers": [
-    { "id": "1030...", "full_name": "Example Signer", "email": "signer@example.com",
-      "completed": false, "verification_method": "Email", "notification_methods": ["Email"],
-      "step": 1, "notified": true, "notification_history": [] }
-  ],
-  "items": [ { "id": "1031...", "page": null, "signer": { "id": "1030..." },
-              "field": { "id": "102d...", "name": "Virtual", "type": "virtual" }, "completed": false } ],
-  "summary": { "signer_count": 1, "completed_count": 0, "signers": [ { "id": "1030...", "completed": false } ] },
-  "signing_urls": [ { "signer_id": "1030...", "url": "https://app.../sign/...?email=signer%40example.com" } ]
+  "status": 200, "message": "",
+  "data": {
+    "resource": "assignment", "id": "assignment-id", "document_id": "document-id",
+    "created_at": "2026-12-24T10:00:00Z", "sender_email": "owner@example.com",
+    "method": "virtual", "expires_at": null, "message": "Please review and sign",
+    "signers": [{
+      "id": "signer-id", "full_name": "Example Signer", "email": "signer@example.com",
+      "verification_method": "Email", "notification_methods": ["Email"], "step": 1,
+      "notified": true, "completed": false, "notification_history": []
+    }],
+    "copy_receivers": [],
+    "items": [{
+      "id": "item-id", "page": null, "signer": {"id": "signer-id"},
+      "field": {"id": "field-id", "name": "Virtual", "type": "virtual"},
+      "display_settings": null, "value": null, "completed": false
+    }],
+    "summary": {
+      "signer_count": 1, "completed_count": 0,
+      "signers": [{"id": "signer-id", "completed": false}]
+    },
+    "signing_urls": [{"signer_id": "signer-id", "url": "https://example.com/sign/link", "embedded": false}]
+  }
 }
 ```
 
@@ -1057,6 +1078,41 @@ client.assignments.signEntries(documentId, assignmentId, signerAccessCode, List.
 > To fetch the assignment as a signer, use `client.signerSelf.getSign(signerAccessCode)` (`GET /sign`), which
 > returns a `DocumentDetails` whose `getAssignment()` / `getCurrentSigner()` carry the assignment view. (There
 > is no standalone `GET /documents/{id}/assignments/{id}` endpoint.)
+
+### Signature images
+
+Use `setRequireSignatureImage(true)` on the assignment, envelope, template options or upload helper
+to require a saved signature for virtual signing. This applies to scheduled sends too. A document added
+later inherits the envelope setting. Save the setting with your request. It is a creation option.
+
+After verification and confirmation, let the signer choose whether to use an existing image or provide a
+new one. An existing signature satisfies the requirement. Collect signing also needs initials. Skip image
+capture for `DigitalCertificate`.
+
+```java
+Signer self = client.signerSelf.getSelf(signerAccessCode);
+boolean hasImage = signerChoseSavedImage && Boolean.TRUE.equals(self.getHasSignature());
+if (signerProvidedNewImage) {
+    client.signerSelf.uploadSignature(signerAccessCode, signatureBytes, "signature", reuseChoice);
+    hasImage = true;
+}
+if (hasImage && termsAccepted && signerConfirmed && (!mustScroll || reachedEnd)) {
+    client.assignments.signEntries(documentId, assignmentId, signerAccessCode, List.of(), reachedEnd);
+}
+```
+
+`POST /signature?type=signature&reuse=false` takes the raw PNG or JPEG as its body. Send the signer
+access code as the only credential. A null `reuseChoice` omits `reuse` and preserves the existing choice.
+The response is `{"status":200,"message":"","data":[]}`. Virtual signing sends `[]` to
+`POST /documents/{documentId}/assignments/{assignmentId}`. Both this request and
+`PUT /signers/documents/sign-multiple` can return HTTP 400 with the following refusal.
+
+```json
+{"status":400,"message":"Signature image required.","code":"SignatureMissing","data":null}
+```
+
+Prompt the signer for the missing image and ask them to confirm again. For `InitialsMissing`, use
+`type=initial`. Replacing an image applies to future signatures and leaves completed signatures intact.
 
 ### Require scrolling before signing
 
@@ -1556,19 +1612,17 @@ PaginatedResult<TemplateListItem> templates = client.templates.list(Map.of(
 TemplateDetails template = client.templates.get(templateId);                  // GET .../templates/{id}
 TemplateRole firstRole = template.getRoles().get(0);
 
-// Create a document from a template — POST /accounts/{id}/templates/{tid}/documents
-DocumentDetails doc = client.documents.createFromTemplate(
-    templateId,
-    List.of(new TemplateSigner(firstRole.getId(), signerId).setSignAs("Buyer")
-        .setVerificationMethod("Email").setNotificationMethods(List.of("Email")).setStep(1)),
-    new CreateDocumentFromTemplateOptions()
-        .setName("NDA - John Doe")
-        .setTemplateEditorFields(List.of(new TemplateEditorField(editorFieldId, "John Doe")))
-        .setTags(List.of("Generated")));
-
-// Estimate cost — POST /accounts/{id}/templates/{tid}/documents/estimate-cost  (typed CostEstimate)
-CostEstimate cost = client.documents.estimateCostFromTemplate(
-    templateId, List.of(new TemplateSigner(firstRole.getId()).setSignAs("Buyer")));
+var options = new CreateDocumentFromTemplateOptions()
+    .setName("NDA - Example Signer").setRequireSignatureImage(true)
+    .setTemplateEditorFields(List.of(new TemplateEditorField(editorFieldId, "Example Signer")))
+    .setTags(List.of("Generated"));
+var signers = List.of(new TemplateSigner(firstRole.getId(), signerId).setSignAs("Buyer")
+    .setVerificationMethod("Email").setNotificationMethods(List.of("Email")).setStep(1));
+CostEstimate cost = client.documents.estimateCostFromTemplate(templateId, signers, options, null);
+if (!Boolean.TRUE.equals(cost.getHasSufficientResources())) {
+    throw new IllegalStateException(cost.getBlockingReason());
+}
+DocumentDetails doc = client.documents.createFromTemplate(templateId, signers, options);
 
 // Without an ID, the account signer is found or created by email.
 DocumentDetails createdByEmail = client.documents.createFromTemplate(templateId,
@@ -1579,8 +1633,17 @@ DocumentDetails createdByEmail = client.documents.createFromTemplate(templateId,
 
 Template calls do not carry the assignment method; the server derives it from placed fields and rejects a
 certificate signer whose role has placed fields. The server enforces certificate-exclusive steps on creation.
-Template estimates send the role, capacity and any supplied verification and notification methods.
-Omit contact details and steps when estimating.
+Use a template with one signing role for this example. With more roles, provide one mapping per role.
+The estimate omits contact details, steps and the idempotency header. It returns the same
+[CostEstimate](API_REFERENCE.md#response-payload-catalog) as assignment pricing. The image requirement
+does not change the cost.
+
+```json
+{
+  "require_signature_image": true,
+  "signers": [{"role_id":"<role>","verification_method":"Email","notification_methods":["Email"],"sign_as":"Buyer"}]
+}
+```
 
 The `createFromTemplate` request body:
 
@@ -1588,27 +1651,30 @@ The `createFromTemplate` request body:
 {
   "signers": [
     { "role_id": "<role>", "id": "<signer>", "verification_method": "Email",
-      "notification_methods": ["Email"], "step": 1, "sign_as": "Buyer" },
-    { "role_id": "<other-role>", "email": "signer@example.com", "name": "Example Signer",
-      "whatsapp_phone_number": "+5548999990000" }
+      "notification_methods": ["Email"], "step": 1, "sign_as": "Buyer" }
   ],
-  "name": "NDA - John Doe",
-  "editor_fields": [ { "field_id": "<editorField>", "value": "John Doe" } ],
+  "name": "NDA - Example Signer",
+  "require_signature_image": true,
+  "editor_fields": [ { "field_id": "<editorField>", "value": "Example Signer" } ],
   "tags": ["Generated"]
 }
 ```
 
+Creation returns [DocumentDetails](API_REFERENCE.md#response-payload-catalog) with `status: uploaded`
+and `assignment: null`. Wait for `assignment_created` or read the document until `pending_signature`.
+Handle `document_processing_failed` or status `failed` before offering a signing link.
+
 ## Signer Self-Service (authorised via `signer-access-code`)
 
 ```java
+VerifyEmailResponse verified = client.signerSelf.verifyEmail(codeEnteredBySigner, signerAccessCode);
 Signer self = client.signerSelf.getSelf(signerAccessCode);            // GET /signers/self
 boolean canReuse = Boolean.TRUE.equals(self.getSignatureReusable());  // is_signature_reusable
 // PUT /documents/{id}/signers/confirm-data — current success data: [], represented by null
 Signer confirmed = client.signerSelf.confirmSignerData(documentId, signerAccessCode,
     new ConfirmSignerDataPayload()
-        .setEmail("signer@example.com").setHasAcceptedTerms(true));
+        .setEmail("signer@example.com").setHasAcceptedTerms(termsAccepted));
 // Request: { "email": "signer@example.com", "has_accepted_terms": true }
-VerifyEmailResponse verified = client.signerSelf.verifyEmail(codeEnteredBySigner, signerAccessCode);
 DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode);
 Signer current = signingView.getCurrentSigner();
 client.signerSelf.stopReminders(signerAccessCode); // PUT /signers/stop-reminders, empty request and data []
@@ -1620,6 +1686,30 @@ byte[] saved = client.signerSelf.downloadSignature(signerAccessCode, "signature"
 ```
 
 ### Signer documents
+
+To display a document by ID, pass only the code for its signer. The SDK supplies `signer-access-code`
+on all four GET requests. They have no request body. The JSON response from `GET /documents/{documentId}`
+contains [DocumentDetails](API_REFERENCE.md#response-payload-catalog) with only this signer's assignment items.
+The other three calls return raw bytes for the original document. Signed renders require workspace access.
+
+```java
+DocumentDetails view = client.documents.detailsAsSigner(documentId, signerAccessCode);
+byte[] thumbnail = client.documents.thumbnailAsSigner(documentId, signerAccessCode);
+String pageId = view.getPages().getFirst().getId();
+byte[] pageImage = client.documents.downloadPageAsSigner(documentId, pageId, signerAccessCode);
+byte[] pdf = client.documents.downloadOriginalAsSigner(documentId, signerAccessCode);
+```
+
+For compact results use `GET /signers/{signerId}/documents/search`. The body is empty and the response
+is a `data` array of documents with [pagination headers](API_REFERENCE.md#json-envelopes-binary-responses-pagination-and-retries).
+The SDK sends `perPage` as `per-page`. The workspace form accepts tag IDs and rejects signer credentials in the map.
+
+```java
+var filters = Map.of("search", "invoice", "method", "virtual", "status", "pending_signature",
+    "sort", "-updated_at", "page", "2", "perPage", "10");
+var page = client.signerSelf.searchDocumentsPage(signerId, signerAccessCode, filters);
+var tagged = client.signerSelf.searchDocumentsPageAsWorkspace(signerId, Map.of("tags", tagId));
+```
 
 ```java
 // GET /signers/{id}/document — current document; data includes a top-level "current_signer" object
@@ -1665,7 +1755,7 @@ UploadAndRequestSignaturesResult result = client.uploadAndRequestSignatures(
             new UploadAndRequestSignaturesSigner("John Doe", "john@example.com"),
             new UploadAndRequestSignaturesSigner("Jane Smith", "jane@example.com")
                 .setWhatsappPhoneNumber("+5548999990000")))
-    .setMessage("Please sign this contract")
+    .setMessage("Please sign this contract").setRequireSignatureImage(true)
     .setExpiresAt("2026-12-31T00:00:00Z"));
 
 DocumentDetails document = result.getDocument();   // uploaded + waited until ready
@@ -1903,7 +1993,8 @@ The policy update body is `{"owners_receive_all":true,"events":{"SignerViewed":f
   "events": {
     "DocumentCompleted": true, "SignerDeclined": true, "DocumentCancelled": true,
     "DocumentAboutToExpire": true, "DocumentExpired": true, "DocumentExpirationReset": true,
-    "DocumentProcessingFailed": true, "TemplateProcessingFailed": true, "SignerWhatsappFailed": true,
+    "DocumentProcessingFailed": true, "TemplateProcessingFailed": true,
+    "SignerWhatsappFailed": true, "SignerEmailFailed": true,
     "ContractRenewalNotice": true, "ContractExpiring": true, "ContractExpired": true, "ContractRenewed": true,
     "SignerViewed": false, "SignerSigned": true, "SignerIdentityReviewRequired": true
   }
@@ -1986,8 +2077,9 @@ null payload/origin and no secret. Inspect the attempt's delivery result before 
 
 New schedules require an active paid plan or contract. Scheduling stores the create request without sending now. Use whole-second, timezone-qualified
 `send_at` between one hour and ninety days from now; expiration must be at least two hours after that.
-The server sends due jobs within its five-minute processing interval. These routes require `documents:write`
-for OAuth, including listing. See the [complete schemas](API_REFERENCE.md#scheduled-sends-watchers-and-delivery-history).
+The server sends due jobs within its five-minute processing interval. Request `documents:write` to manage
+sends and include `documents:read` to list them. See the
+[complete schemas](API_REFERENCE.md#scheduled-sends-watchers-and-delivery-history).
 
 ```java
 String sendAt = OffsetDateTime.now(ZoneOffset.UTC).withNano(0).plusDays(1).toString();

@@ -94,7 +94,8 @@ public final class AssignmentResource extends BaseResource {
      * "Email"|"Whatsapp"|"DigitalCertificate"|"IdDocumentFaceMatchBasic",
      * "notification_methods": ["Email"|"Whatsapp"], "step", "sign_as", "embedded"}],
      * "entries", "message", "expires_at", "copy_receiver_ids", "reminder", "require_scroll_to_end",
-     * "max_total_credits", "allow_handoff", "approvers": [{"id", "verification_method"}]}}. Each signer
+     * "require_signature_image", "max_total_credits", "allow_handoff",
+     * "approvers": [{"id", "verification_method"}]}}. Each signer
      * {@code id} is required; {@code method} defaults to virtual and {@code collect} also requires
      * {@code entries}. For collect creation the API can infer signers from the placed fields.
      * Response {@code data}: the {@link Assignment}.
@@ -106,9 +107,22 @@ public final class AssignmentResource extends BaseResource {
      *         {@link #DIGITAL_CERTIFICATE_REQUIRES_VIRTUAL_METHOD} in {@link ValidationException#getErrors()}
      */
     public Assignment create(String documentId, CreateAssignmentPayload payload) {
+        return create(documentId, payload, null);
+    }
+
+    /**
+     * {@code POST /documents/{documentId}/assignments} with an optional {@code Idempotency-Key} header.
+     * Reuse the same key to recover the current assignment after a lost response. OAuth clients need
+     * {@code documents:read} in addition to write access for the key to take effect.
+     * @param documentId required document identifier
+     * @param payload virtual or collect assignment body
+     * @param idempotencyKey case-sensitive key scoped to this document, or null to omit
+     * @return created assignment or the existing assignment for this key
+     */
+    public Assignment create(String documentId, CreateAssignmentPayload payload, String idempotencyKey) {
         String docId = requireId(documentId, "Document ID");
-        Map<String, Object> body = buildPayload(payload, false);
-        return httpPost("/documents/" + docId + "/assignments", body, Assignment.class);
+        return httpPostIdempotent("/documents/" + docId + "/assignments", buildPayload(payload, false),
+                Assignment.class, idempotencyKey);
     }
 
     /**
@@ -454,6 +468,9 @@ public final class AssignmentResource extends BaseResource {
             if (payload.getReminder() != null) body.put("reminder", payload.getReminder());
             if (payload.getRequireScrollToEnd() != null) {
                 body.put("require_scroll_to_end", payload.getRequireScrollToEnd());
+            }
+            if (payload.getRequireSignatureImage() != null) {
+                body.put("require_signature_image", payload.getRequireSignatureImage());
             }
         }
         if (payload.getEntries() != null && !payload.getEntries().isEmpty()) {

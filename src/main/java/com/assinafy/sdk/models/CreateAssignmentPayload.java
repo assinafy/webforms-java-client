@@ -6,8 +6,8 @@ import java.util.List;
 /**
  * Options for creating an assignment (or estimating its cost). This is a builder-style holder; the resource
  * serializes it into the wire body ({@code method}, {@code signers[]}, {@code message}, {@code expires_at},
- * {@code copy_receiver_ids}, {@code reminder}, {@code require_scroll_to_end}, {@code max_total_credits},
- * {@code entries}, {@code approvers}, {@code allow_handoff}) itself.
+ * {@code copy_receiver_ids}, {@code reminder}, {@code require_scroll_to_end}, {@code require_signature_image},
+ * {@code max_total_credits}, {@code entries}, {@code approvers}, {@code allow_handoff}) itself.
  */
 public final class CreateAssignmentPayload {
 
@@ -22,9 +22,28 @@ public final class CreateAssignmentPayload {
     private List<String> copyReceivers;
     private String reminder;
     private Boolean requireScrollToEnd;
+    private Boolean requireSignatureImage;
     private Boolean allowHandoff;
     private List<Approver> approvers;
     private List<?> entries;
+
+    /**
+     * Returns the signature image requirement.
+     * @return true if required, false if disabled, or null if omitted
+     */
+    public Boolean getRequireSignatureImage() { return requireSignatureImage; }
+
+    /**
+     * Requires a saved signature image before virtual signing.
+     * Applies to immediate and scheduled virtual assignments.
+     * Digital certificate signers are exempt.
+     * @param required true to require an image, false to disable, or null to omit
+     * @return this payload
+     */
+    public CreateAssignmentPayload setRequireSignatureImage(Boolean required) {
+        requireSignatureImage = required;
+        return this;
+    }
 
     /**
      * Returns contacts who must approve before the first signing step.

@@ -796,10 +796,10 @@ public abstract class BaseResource {
                 e = e.withRetryAfterSeconds(seconds);
             }
         }
-        if (e.getOAuthError() == null && (e.getStatusCode() == 401 || e.getStatusCode() == 403)) {
+        if (e.getStatusCode() == 401 || e.getStatusCode() == 403) {
             String challenge = response.header("WWW-Authenticate");
             String error = challengeParameter(challenge, "error");
-            if (error != null) {
+            if (error != null && (e.getOAuthError() == null || error.equals(e.getOAuthError()))) {
                 e = e.withOAuthChallenge(error, challengeParameter(challenge, "scope"));
             }
         }

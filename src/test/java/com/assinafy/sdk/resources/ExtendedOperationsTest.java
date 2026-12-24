@@ -85,14 +85,15 @@ class ExtendedOperationsTest {
                   "signers":[{"id":"signer","completed":false,"signed_at":null}]}],
                  "counts":{"pending_signature":1},"signing_urls":[{"signer_id":"signer","url":null,"embedded":true}]}
                 """);
-        var payload = envelope().setMaxTotalCredits(new BigDecimal("1.25")).setReminder("weekly");
+        var payload = envelope().setMaxTotalCredits(new BigDecimal("1.25")).setReminder("weekly")
+                .setRequireSignatureImage(true);
         payload.getSigners().getFirst().setEmbedded(true).setSignAs("Witness");
         var result = client.envelopes.create(payload, "creation-1", "other");
         RecordedRequest sent = request("POST", "/accounts/other/envelopes");
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("creation-1");
         assertThat(sent.getHeader("X-Api-Key")).isEqualTo("test-key");
         assertThat(body(sent)).isEqualTo(JSON.readTree("""
-                {"name":"Agreement","max_total_credits":1.25,"reminder":"weekly",
+                {"name":"Agreement","max_total_credits":1.25,"reminder":"weekly","require_signature_image":true,
                  "signers":[{"id":"signer","verification_method":"Email","notification_methods":["Email"],
                              "embedded":true,"sign_as":"Witness"}],"documents":[{"id":"doc","signer_ids":["signer"]}]}
                 """));
@@ -108,11 +109,12 @@ class ExtendedOperationsTest {
         assertThat(client.envelopes.list(Map.of("page", "2"), "other").getMeta().getTotal()).isEqualTo(2);
         request("GET", "/accounts/other/envelopes?page=2");
         ok("{\"total_credits\":1.25}");
-        assertThat(client.envelopes.estimateCost(envelope().setReminder("daily")).getTotalCredits())
-                .isEqualTo(1.25);
+        assertThat(client.envelopes.estimateCost(envelope().setReminder("daily").setRequireSignatureImage(true))
+                .getTotalCredits()).isEqualTo(1.25);
         JsonNode estimate = body(request("POST", "/accounts/acc/envelopes/estimate-cost"));
         assertThat(estimate.path("documents")).hasSize(1);
         assertThat(estimate.path("reminder").asText()).isEqualTo("daily");
+        assertThat(estimate.required("require_signature_image").booleanValue()).isTrue();
         ok("{\"id\":\"env\"}");
         assertThat(client.envelopes.get("env").id()).isEqualTo("env");
         request("GET", "/accounts/acc/envelopes/env");
@@ -533,6 +535,43 @@ class ExtendedOperationsTest {
     }
 
     @Test
+    void keyedAssignmentSendsOnlyTheHeaderAndNeverRetries() throws Exception {
+        var payload = new CreateAssignmentPayload().setSignerStrings("s").setRequireSignatureImage(false);
+        server.enqueue(new MockResponse().setResponseCode(503).setHeader("Retry-After", "0"));
+        ok("{\"id\":\"unexpected\"}");
+        assertThatThrownBy(() -> client.assignments.create("doc", payload, "Invite-A"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatusCode()).isEqualTo(503));
+        var sent = request("POST", "/documents/doc/assignments");
+        assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("Invite-A");
+        assertThat(body(sent)).isEqualTo(JSON.readTree("""
+                {"method":"virtual","signers":[{"id":"s"}],"require_signature_image":false}
+                """));
+        assertThatThrownBy(() -> client.assignments.create("doc", payload, "bad\nkey"))
+                .isInstanceOf(ValidationException.class);
+        assertThat(server.getRequestCount()).isOne();
+    }
+
+    @Test
+    void templateEstimateOnlyIncludesPricingFieldsAndTheImageRequirement() throws Exception {
+        var options = new CreateDocumentFromTemplateOptions().setRequireSignatureImage(true)
+                .setIdempotencyKey("create-only").setMessage("Invitation");
+        var signers = List.of(new TemplateSigner("r", "s").setStep(1));
+        ok("{\"total_credits\":0}");
+        client.documents.estimateCostFromTemplate("t", signers, options, "other");
+        var estimate = request("POST", "/accounts/other/templates/t/documents/estimate-cost");
+        assertThat(estimate.getHeader("Idempotency-Key")).isNull();
+        assertThat(body(estimate)).isEqualTo(JSON.readTree("""
+                {"signers":[{"role_id":"r"}],"require_signature_image":true}
+                """));
+        ok("{\"id\":\"doc\"}");
+        client.documents.createFromTemplate("t", signers, options);
+        assertThat(body(request("POST", "/accounts/acc/templates/t/documents"))).isEqualTo(JSON.readTree("""
+                {"signers":[{"role_id":"r","id":"s","step":1}],"message":"Invitation",
+                 "require_signature_image":true}
+                """));
+    }
+
+    @Test
     void assignmentCreditCeilingEmbeddedFlagAndCertificateEstimatesAreRepresentable() throws Exception {
         ok("{\"id\":\"asg\"}");
         client.assignments.create("doc", new CreateAssignmentPayload().setMaxTotalCredits(new BigDecimal("1.25"))
@@ -560,6 +599,91 @@ class ExtendedOperationsTest {
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("template-request");
         assertThat(body(sent)).isEqualTo(JSON.readTree("{\"signers\":[{\"role_id\":\"role\",\"id\":\"signer\","
                 + "\"embedded\":true,\"sign_as\":\"Buyer\"}],\"team_id\":\"legal\",\"max_total_credits\":0.50}"));
+    }
+
+    @Test
+    void signerReadsOriginalPagesAndPdfWithoutWorkspaceCredentials() throws Exception {
+        ok("{\"id\":\"d\",\"pages\":[{\"id\":\"p\"}],\"assignment\":{\"id\":\"a\",\"items\":[]}}");
+        var doc = client.documents.detailsAsSigner("d", "code");
+        assertThat(doc.getAssignment().getId()).isEqualTo("a");
+        assertNoWorkspaceAuth(request("GET", "/documents/d?signer-access-code=code"));
+        for (String mime : List.of("image/png", "image/png", "application/pdf")) {
+            server.enqueue(new MockResponse().setHeader("Content-Type", mime).setBody("bytes"));
+        }
+        assertThat(client.documents.thumbnailAsSigner("d", "code")).hasSize(5);
+        String pageId = doc.getPages().getFirst().getId();
+        assertThat(client.documents.downloadPageAsSigner("d", pageId, "code")).hasSize(5);
+        assertThat(client.documents.downloadOriginalAsSigner("d", "code")).hasSize(5);
+        for (String path : List.of("thumbnail", "pages/p/download", "download/original")) {
+            assertNoWorkspaceAuth(request("GET", "/documents/d/" + path + "?signer-access-code=code"));
+        }
+        assertThatThrownBy(() -> client.documents.detailsAsSigner("d", null))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.documents.downloadPageAsSigner("d", "..", "code"))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.documents.thumbnailAsSigner("d", " "))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.documents.downloadOriginalAsSigner("d", ""))
+                .isInstanceOf(ValidationException.class);
+        assertThat(server.getRequestCount()).isEqualTo(4);
+    }
+
+    @Test
+    void compactSignerSearchSupportsFiltersAndKeepsCredentialsSeparate() throws Exception {
+        var params = Map.of("status", "pending_signature", "method", "virtual", "sort", "-updated_at",
+                "search", "invoice", "page", "2", "perPage", "5", "signer-access-code", "ignored");
+        server.enqueue(new MockResponse().setHeader("X-Pagination-Current-Page", "2")
+                .setBody("{\"status\":200,\"data\":[{\"id\":\"d\"}]}"));
+        var page = client.signerSelf.searchDocumentsPage("s", "code", params);
+        assertThat(page.getMeta().getCurrentPage()).isEqualTo(2);
+        assertThat(page.getData().getFirst().getId()).isEqualTo("d");
+        var sent = server.takeRequest();
+        assertNoWorkspaceAuth(sent);
+        assertThat(sent.getRequestUrl().encodedPath()).isEqualTo("/v1/signers/s/documents/search");
+        assertThat(sent.getRequestUrl().queryParameterValues("signer-access-code")).containsExactly("code");
+        assertThat(sent.getPath()).contains("per-page=5", "page=2", "method=virtual", "sort=-updated_at",
+                "search=invoice", "status=pending_signature");
+        ok("null");
+        assertThat(client.signerSelf.searchDocumentsPageAsWorkspace("s", Map.of("tags", "t")).getData()).isEmpty();
+        assertThat(request("GET", "/signers/s/documents/search?tags=t").getHeader("X-Api-Key"))
+                .isEqualTo("test-key");
+        assertThatThrownBy(() -> client.signerSelf.searchDocumentsPageAsWorkspace("s", params))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.signerSelf.searchDocumentsPage("s", " ", params))
+                .isInstanceOf(ValidationException.class);
+        assertThat(server.getRequestCount()).isEqualTo(2);
+    }
+
+    @Test
+    void virtualSignatureRequiresAnImageBeforeSigning() throws Exception {
+        var payload = new CreateAssignmentPayload().setSignerStrings("s").setRequireSignatureImage(true);
+        for (int i = 0; i < 2; i++) {
+            ok("{\"id\":\"a\",\"document_id\":\"d\",\"method\":\"virtual\"}");
+            assertThat(client.assignments.create("d", payload, "invite").getId()).isEqualTo("a");
+            var invite = request("POST", "/documents/d/assignments");
+            assertThat(invite.getHeader("Idempotency-Key")).isEqualTo("invite");
+            assertThat(body(invite).required("require_signature_image").booleanValue()).isTrue();
+        }
+        server.enqueue(new MockResponse().setResponseCode(400)
+                .setBody("{\"status\":400,\"code\":\"SignatureMissing\",\"data\":null}"));
+        assertThatThrownBy(() -> client.assignments.signEntries("d", "a", "code", List.of()))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("SignatureMissing"));
+        String path = "/documents/d/assignments/a?signer-access-code=code";
+        assertNoWorkspaceAuth(request("POST", path));
+        ok("[]");
+        byte[] jpeg = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, (byte) 0xd9};
+        client.signerSelf.uploadSignature("code", jpeg, "signature", false);
+        var upload = server.takeRequest();
+        assertNoWorkspaceAuth(upload);
+        assertThat(upload.getRequestUrl().encodedPath()).isEqualTo("/v1/signature");
+        assertThat(upload.getPath()).contains("type=signature", "reuse=false", "signer-access-code=code");
+        assertThat(upload.getBody().readByteArray()).isEqualTo(jpeg);
+        ok("[]");
+        client.assignments.signEntries("d", "a", "code", List.of());
+        var signed = request("POST", path);
+        assertNoWorkspaceAuth(signed);
+        assertThat(signed.getBody().readUtf8()).isEqualTo("[]");
     }
 
     @Test

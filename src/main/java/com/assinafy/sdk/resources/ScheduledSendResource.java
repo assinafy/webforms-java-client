@@ -19,6 +19,7 @@ public final class ScheduledSendResource extends BaseResource {
 
     /**
      * {@code GET /accounts/{accountId}/scheduled-sends}. Lists all statuses, newest first.
+     * For OAuth, request both {@code documents:read} and {@code documents:write}.
      * @param params optional document_id, page and per-page
      * @param accountId workspace override, or null
      * @return scheduled sends with response-header pagination

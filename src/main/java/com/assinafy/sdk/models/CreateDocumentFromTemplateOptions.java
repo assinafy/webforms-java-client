@@ -13,8 +13,28 @@ public final class CreateDocumentFromTemplateOptions {
     public CreateDocumentFromTemplateOptions() {}
 
     private String name;
+    @JsonProperty("require_signature_image")
+    private Boolean requireSignatureImage;
     @JsonProperty("team_id")
     private String teamId;
+
+    /**
+     * Returns the signature image requirement.
+     * @return true if required, false if disabled, or null if omitted
+     */
+    public Boolean getRequireSignatureImage() { return requireSignatureImage; }
+
+    /**
+     * Requires a saved signature image before virtual signing.
+     * Applies to the assignment created from this template.
+     * Digital certificate signers are exempt.
+     * @param required true to require an image, false to disable, or null to omit
+     * @return this options object
+     */
+    public CreateDocumentFromTemplateOptions setRequireSignatureImage(Boolean required) {
+        requireSignatureImage = required;
+        return this;
+    }
 
     /**
      * Returns the destination team.

@@ -20,7 +20,7 @@ Add the dependency to your `pom.xml`:
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.18.0</version>
+    <version>2.19.0</version>
 </dependency>
 ```
 
@@ -38,7 +38,7 @@ the repository-pinned Maven release: `./mvnw verify`.
 
 ```groovy
 dependencies {
-    implementation 'com.assinafy:webforms-java-client-sdk:2.18.0'
+    implementation 'com.assinafy:webforms-java-client-sdk:2.19.0'
 }
 ```
 
@@ -46,7 +46,7 @@ Or with Kotlin DSL:
 
 ```kotlin
 dependencies {
-    implementation("com.assinafy:webforms-java-client-sdk:2.18.0")
+    implementation("com.assinafy:webforms-java-client-sdk:2.19.0")
 }
 ```
 
@@ -127,7 +127,7 @@ The SDK pulls in:
 | `com.fasterxml.jackson.core:jackson-databind` | 2.21.10 | JSON data binding |
 | `com.fasterxml.jackson.core:jackson-core` | 2.21.10 | JSON streaming |
 | `com.fasterxml.jackson.core:jackson-annotations` | 2.21 | JSON model annotations |
-| `com.squareup.okio:okio-jvm` | 3.18.2 | OkHttp I/O runtime |
+| `com.squareup.okio:okio-jvm` | 3.19.0 | OkHttp I/O runtime |
 
 Jackson follows the [2.21 LTS line](https://github.com/FasterXML/jackson/wiki/Jackson-Releases).
 Patch updates stay within that line; libraries without an LTS channel use supported stable releases.

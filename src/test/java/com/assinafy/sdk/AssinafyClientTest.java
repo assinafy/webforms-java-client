@@ -657,6 +657,7 @@ class AssinafyClientTest {
                     .setWaitForReady(false)
                     .setMessage("Please sign")
                     .setExpiresAt("2026-09-01T12:00:00Z")
+                    .setRequireSignatureImage(true)
                     .setCopyReceivers(List.of("copy-signer-1"));
 
             UploadAndRequestSignaturesResult result = client.uploadAndRequestSignatures(options);
@@ -680,7 +681,7 @@ class AssinafyClientTest {
             assertThat(assignment.getBody().readUtf8())
                     .contains("\"method\":\"virtual\"", "\"id\":\"signer-1\"",
                             "\"message\":\"Please sign\"", "\"expires_at\":\"2026-09-01T12:00:00Z\"",
-                            "\"copy_receiver_ids\":[\"copy-signer-1\"]");
+                            "\"copy_receiver_ids\":[\"copy-signer-1\"]", "\"require_signature_image\":true");
         } finally {
             server.shutdown();
         }

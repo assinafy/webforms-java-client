@@ -318,7 +318,8 @@ public final class AssinafyClient {
 
             CreateAssignmentPayload assignmentPayload = new CreateAssignmentPayload()
                     .setMethod("virtual")
-                    .setSignerStrings(signerIds);
+                    .setSignerStrings(signerIds)
+                    .setRequireSignatureImage(options.getRequireSignatureImage());
             if (options.getMessage() != null) assignmentPayload.setMessage(options.getMessage());
             if (options.getExpiresAt() != null) assignmentPayload.setExpiresAt(options.getExpiresAt());
             if (options.getCopyReceivers() != null) assignmentPayload.setCopyReceivers(options.getCopyReceivers());

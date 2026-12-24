@@ -71,13 +71,13 @@ class ScheduledOperationsTest {
                 .setSigners(List.of(SignerRef.of("signer").setSignAs("Witness").setStep(2).setEmbedded(true)))
                 .setMaxTotalCredits(new BigDecimal("0.45")).setMessage("Please sign")
                 .setExpiresAt("2027-01-02T12:00:00Z").setCopyReceivers(List.of("copy")).setReminder("daily")
-                .setRequireScrollToEnd(true),
+                .setRequireScrollToEnd(true).setRequireSignatureImage(true),
                 "2027-01-01T09:00:00-03:00");
         assertThat(body(request("POST", "/documents/doc/scheduled-sends"))).isEqualTo(JSON.readTree("""
                 {"method":"virtual","signers":[{"id":"signer","sign_as":"Witness","step":2,"embedded":true}],
                  "max_total_credits":0.45,"message":"Please sign","expires_at":"2027-01-02T12:00:00Z",
                  "copy_receiver_ids":["copy"],"reminder":"daily","require_scroll_to_end":true,
-                 "send_at":"2027-01-01T09:00:00-03:00"}
+                 "require_signature_image":true,"send_at":"2027-01-01T09:00:00-03:00"}
                 """));
         assertThat(result.id()).isEqualTo("job");
         assertThat(result.documentIds()).containsExactly("doc");
@@ -90,7 +90,7 @@ class ScheduledOperationsTest {
     @Test
     void schedulesEnvelopeWithoutIdempotencyAndDoesNotMutatePayload() throws Exception {
         var payload = new CreateEnvelopePayload().setName("Agreement").setMessage("Please sign")
-                .setReminder("weekly")
+                .setReminder("weekly").setRequireSignatureImage(false)
                 .setSigners(List.of(SignerRef.of("signer")))
                 .setDocuments(List.of(new EnvelopeDocumentPayload().setId("doc")
                         .setSignerIds(List.of("signer")))).setMaxTotalCredits(BigDecimal.ONE);
@@ -102,7 +102,7 @@ class ScheduledOperationsTest {
         assertThat(body(sent)).isEqualTo(JSON.readTree("""
                 {"name":"Agreement","message":"Please sign","reminder":"weekly","signers":[{"id":"signer"}],
                  "documents":[{"id":"doc","signer_ids":["signer"]}],"max_total_credits":1,
-                 "send_at":"2027-01-01T12:00:00Z"}
+                 "require_signature_image":false,"send_at":"2027-01-01T12:00:00Z"}
                 """));
         assertThat(JSON.valueToTree(payload).has("send_at")).isFalse();
     }
