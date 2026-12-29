@@ -404,6 +404,6 @@ public final class EnvelopeResource extends BaseResource {
                 throw new ValidationException("Document signer IDs must be distinct");
             }
         }
-        return assignmentMethod(payload.getMethod(), payload.getEntries());
+        return assignmentMethod(payload.getMethod(), payload.getEntries(), true);
     }
 }

@@ -1,13 +1,20 @@
 package com.assinafy.sdk.models;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** Account creation and partial update fields. Only updates accept require_mfa. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class AccountPayload {
 
     private String name;
+
+    private final Map<String, String> colors = new LinkedHashMap<>();
 
     @JsonProperty("notification_sender_type")
     private String notificationSenderType;
@@ -72,4 +79,32 @@ public final class AccountPayload {
      * @return this payload
      */
     public AccountPayload setRequireMfa(Boolean requireMfa) { this.requireMfa = requireMfa; return this; }
+
+    /**
+     * Returns the brand colors supplied through the setters, keyed by wire name.
+     * @return immutable color map, including explicit nulls that clear a color
+     */
+    @JsonAnyGetter
+    @JsonInclude(content = JsonInclude.Include.ALWAYS)
+    public Map<String, String> getColors() { return Collections.unmodifiableMap(colors); }
+
+    /**
+     * Sets {@code primary_color}. Leave the setter uncalled to keep the stored color.
+     * @param value six hexadecimal digits without {@code #}, or null to clear the color
+     * @return this payload
+     */
+    public AccountPayload setPrimaryColor(String value) {
+        colors.put("primary_color", value);
+        return this;
+    }
+
+    /**
+     * Sets {@code secondary_color}. Leave the setter uncalled to keep the stored color.
+     * @param value six hexadecimal digits without {@code #}, or null to clear the color
+     * @return this payload
+     */
+    public AccountPayload setSecondaryColor(String value) {
+        colors.put("secondary_color", value);
+        return this;
+    }
 }

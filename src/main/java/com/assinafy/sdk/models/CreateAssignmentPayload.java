@@ -7,7 +7,8 @@ import java.util.List;
  * Options for creating an assignment (or estimating its cost). This is a builder-style holder; the resource
  * serializes it into the wire body ({@code method}, {@code signers[]}, {@code message}, {@code expires_at},
  * {@code copy_receiver_ids}, {@code reminder}, {@code require_scroll_to_end}, {@code require_signature_image},
- * {@code max_total_credits}, {@code entries}, {@code approvers}, {@code allow_handoff}) itself.
+ * {@code max_total_credits}, {@code entries}, {@code approvers}, {@code allow_handoff}, {@code hide_signers},
+ * {@code hide_signer_count}) itself.
  */
 public final class CreateAssignmentPayload {
 
@@ -281,5 +282,42 @@ public final class CreateAssignmentPayload {
      */
     public CreateAssignmentPayload setMaxTotalCredits(java.math.BigDecimal value) {
         maxTotalCredits = value; return this;
+    }
+
+    private Boolean hideSigners;
+
+    /**
+     * Returns whether signers are hidden from each other.
+     * @return true when hidden, false when disabled, or null to omit
+     */
+    public Boolean getHideSigners() { return hideSigners; }
+
+    /**
+     * Hides signers, approvers and copy receivers from each signer. The sender is still named, even when
+     * they also sign, and watchers learn who declined. Requires a paid plan and cannot be combined with a {@code DigitalCertificate} signer.
+     * @param value true to hide, false to disable, or null to omit
+     * @return this payload
+     */
+    public CreateAssignmentPayload setHideSigners(Boolean value) {
+        hideSigners = value;
+        return this;
+    }
+
+    private Boolean hideSignerCount;
+
+    /**
+     * Returns whether the number of signers is hidden too.
+     * @return true when hidden, false when disabled, or null to omit
+     */
+    public Boolean getHideSignerCount() { return hideSignerCount; }
+
+    /**
+     * Hides how many people sign. The API accepts true only together with {@code hide_signers}.
+     * @param value true to hide the number, false to disable, or null to omit
+     * @return this payload
+     */
+    public CreateAssignmentPayload setHideSignerCount(Boolean value) {
+        hideSignerCount = value;
+        return this;
     }
 }

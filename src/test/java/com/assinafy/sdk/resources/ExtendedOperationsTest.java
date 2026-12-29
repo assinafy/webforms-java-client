@@ -5,18 +5,26 @@ import com.assinafy.sdk.AssinafyClientOptions;
 import com.assinafy.sdk.exceptions.ApiException;
 import com.assinafy.sdk.exceptions.NetworkException;
 import com.assinafy.sdk.exceptions.ValidationException;
+import com.assinafy.sdk.models.AccountPayload;
 import com.assinafy.sdk.models.Approver;
+import com.assinafy.sdk.models.CollectAssignmentEntry;
+import com.assinafy.sdk.models.CollectFieldPlacement;
 import com.assinafy.sdk.models.ConfirmSignerDataPayload;
 import com.assinafy.sdk.models.CreateAssignmentPayload;
 import com.assinafy.sdk.models.CreateDocumentFromTemplateOptions;
 import com.assinafy.sdk.models.CreateEnvelopePayload;
+import com.assinafy.sdk.models.CreateFieldPayload;
 import com.assinafy.sdk.models.CreateSignerPayload;
+import com.assinafy.sdk.models.CreateTagPayload;
+import com.assinafy.sdk.models.DisplaySettings;
 import com.assinafy.sdk.models.EnvelopeDocumentPayload;
+import com.assinafy.sdk.models.ListDispatchesParams;
 import com.assinafy.sdk.models.NotificationPolicy;
 import com.assinafy.sdk.models.PushPreferences;
 import com.assinafy.sdk.models.SignerRef;
 import com.assinafy.sdk.models.TemplateSigner;
 import com.assinafy.sdk.models.UpdateEnvelopePayload;
+import com.assinafy.sdk.models.UpdateSignerPayload;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -26,9 +34,12 @@ import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -546,8 +557,10 @@ class ExtendedOperationsTest {
         assertThat(body(sent)).isEqualTo(JSON.readTree("""
                 {"method":"virtual","signers":[{"id":"s"}],"require_signature_image":false}
                 """));
-        assertThatThrownBy(() -> client.assignments.create("doc", payload, "bad\nkey"))
-                .isInstanceOf(ValidationException.class);
+        for (String key : List.of("bad\nkey", "   ", "\r\n", "key ", " key", "ch\u00e1ve")) {
+            assertThatThrownBy(() -> client.assignments.create("doc", payload, key))
+                    .isInstanceOf(ValidationException.class);
+        }
         assertThat(server.getRequestCount()).isOne();
     }
 
@@ -561,7 +574,7 @@ class ExtendedOperationsTest {
         var estimate = request("POST", "/accounts/other/templates/t/documents/estimate-cost");
         assertThat(estimate.getHeader("Idempotency-Key")).isNull();
         assertThat(body(estimate)).isEqualTo(JSON.readTree("""
-                {"signers":[{"role_id":"r"}],"require_signature_image":true}
+                {"signers":[{"role_id":"r","step":1}],"require_signature_image":true}
                 """));
         ok("{\"id\":\"doc\"}");
         client.documents.createFromTemplate("t", signers, options);
@@ -1015,5 +1028,211 @@ class ExtendedOperationsTest {
         assertThat(result.getIsValid()).isTrue();
         assertThat(result.getErasedAt()).isEqualTo("2027-02-07T00:00:00Z");
         request("GET", "/documents/hash/verify");
+    }
+
+    @Test
+    void createRoutesSendTheIdempotencyKeyOnlyWhenSupplied(@TempDir Path directory) throws Exception {
+        ok("{\"id\":\"doc\"}");
+        client.documents.upload("%PDF".getBytes(), "a.pdf", "team", "key-1", "other");
+        RecordedRequest upload = request("POST", "/accounts/other/documents");
+        assertThat(upload.getHeader("Idempotency-Key")).isEqualTo("key-1");
+        assertThat(upload.getBody().readUtf8()).contains("name=\"file\"; filename=\"a.pdf\"", "%PDF",
+                "name=\"team_id\"", "\r\n\r\nteam\r\n");
+
+        var file = Files.write(directory.resolve("b.pdf"), "%PDF-file".getBytes()).toFile();
+        ok("{\"id\":\"doc\"}");
+        client.documents.upload(file, null, "key-file", "other");
+        upload = request("POST", "/accounts/other/documents");
+        assertThat(upload.getHeader("Idempotency-Key")).isEqualTo("key-file");
+        assertThat(upload.getBody().readUtf8()).contains("filename=\"b.pdf\"", "%PDF-file").doesNotContain("team_id");
+        ok("{\"id\":\"doc\"}");
+        client.documents.upload(file, "team", "other");
+        assertThat(request("POST", "/accounts/other/documents").getHeader("Idempotency-Key")).isNull();
+
+        ok("{\"id\":\"signer\"}");
+        client.signers.create(new CreateSignerPayload("Ana", "ana@example.com"), "key-2", "other");
+        assertKey(request("POST", "/accounts/other/signers"), "key-2",
+                "{\"full_name\":\"Ana\",\"email\":\"ana@example.com\"}");
+
+        ok("{\"id\":\"field\"}");
+        client.fields.create(new CreateFieldPayload("text", "Role"), "key-3", "other");
+        assertKey(request("POST", "/accounts/other/fields"), "key-3", "{\"type\":\"text\",\"name\":\"Role\"}");
+
+        ok("{\"id\":\"tag\"}");
+        client.tags.create(new CreateTagPayload("Legal"), Map.of("expand", "in_use"), "key-4", "other");
+        assertKey(request("POST", "/accounts/other/tags?expand=in_use"), "key-4", "{\"name\":\"Legal\"}");
+
+        ok("{\"id\":\"team\"}");
+        client.teams.create("Legal", "team", "key-5", "other");
+        assertKey(request("POST", "/accounts/other/teams"), "key-5",
+                "{\"name\":\"Legal\",\"visibility\":\"team\"}");
+
+        ok("{\"id\":\"account\"}");
+        client.accounts.create(new AccountPayload("Branch"), "key-6");
+        assertKey(request("POST", "/accounts"), "key-6", "{\"name\":\"Branch\"}");
+
+        ok("{\"id\":\"team\"}");
+        client.teams.create("Legal", null);
+        assertThat(request("POST", "/accounts/acc/teams").getHeader("Idempotency-Key")).isNull();
+        ok("{\"id\":\"signer\"}");
+        client.signers.create(new CreateSignerPayload("Ana"), "other");
+        assertThat(request("POST", "/accounts/other/signers").getHeader("Idempotency-Key")).isNull();
+        ok("{\"id\":\"field\"}");
+        client.fields.create(new CreateFieldPayload("text", "Role"), "other");
+        assertThat(request("POST", "/accounts/other/fields").getHeader("Idempotency-Key")).isNull();
+    }
+
+    private void assertKey(RecordedRequest sent, String key, String expected) throws IOException {
+        assertThat(sent.getHeader("Idempotency-Key")).isEqualTo(key);
+        assertThat(body(sent)).isEqualTo(JSON.readTree(expected));
+    }
+
+    @Test
+    void accountColorsAreSentClearedOrOmitted() throws Exception {
+        ok("{\"id\":\"acc\",\"primary_color\":\"0055ff\"}");
+        client.accounts.update(new AccountPayload().setPrimaryColor("0055ff").setSecondaryColor(null));
+        assertThat(body(request("PUT", "/accounts/acc")))
+                .isEqualTo(JSON.readTree("{\"primary_color\":\"0055ff\",\"secondary_color\":null}"));
+
+        ok("{\"id\":\"acc\"}");
+        client.accounts.update(new AccountPayload("Acme"));
+        assertThat(body(request("PUT", "/accounts/acc"))).isEqualTo(JSON.readTree("{\"name\":\"Acme\"}"));
+
+        ok("{\"id\":\"acc\"}");
+        client.accounts.update(new AccountPayload().setPrimaryColor(null));
+        assertThat(body(request("PUT", "/accounts/acc"))).isEqualTo(JSON.readTree("{\"primary_color\":null}"));
+    }
+
+    @Test
+    void hiddenSignerSettingsReachEverySendAndEstimateRoute() throws Exception {
+        var payload = new CreateAssignmentPayload().setSignerIds(List.of("signer"))
+                .setHideSigners(true).setHideSignerCount(true);
+        ok("{\"id\":\"assignment\",\"hide_signers\":true,\"hide_signer_count\":true}");
+        var assignment = client.assignments.create("doc", payload);
+        assertThat(assignment.getHideSigners()).isTrue();
+        assertThat(assignment.getHideSignerCount()).isTrue();
+        assertHidden(request("POST", "/documents/doc/assignments"));
+        ok("{}");
+        client.assignments.estimateCost("doc", payload);
+        assertHidden(request("POST", "/documents/doc/assignments/estimate-cost"));
+        ok("{}");
+        client.assignments.schedule("doc", payload, "2030-01-01T12:00:00Z");
+        assertHidden(request("POST", "/documents/doc/scheduled-sends"));
+
+        var envelope = envelope().setHideSigners(true).setHideSignerCount(true);
+        ok("{}");
+        client.envelopes.create(envelope);
+        assertHidden(request("POST", "/accounts/acc/envelopes"));
+        ok("{}");
+        client.envelopes.estimateCost(envelope);
+        assertHidden(request("POST", "/accounts/acc/envelopes/estimate-cost"));
+        ok("{}");
+        client.envelopes.schedule(envelope, "2030-01-01T12:00:00Z");
+        assertHidden(request("POST", "/accounts/acc/scheduled-sends"));
+
+        var options = new CreateDocumentFromTemplateOptions().setHideSigners(true).setHideSignerCount(true);
+        var signers = List.of(new TemplateSigner("role", "signer"));
+        ok("{}");
+        client.documents.createFromTemplate("template", signers, options);
+        assertHidden(request("POST", "/accounts/acc/templates/template/documents"));
+        ok("{}");
+        client.documents.estimateCostFromTemplate("template", signers, options, null);
+        assertHidden(request("POST", "/accounts/acc/templates/template/documents/estimate-cost"));
+
+        ok("{}");
+        client.assignments.create("doc", new CreateAssignmentPayload().setSignerIds(List.of("signer")));
+        JsonNode plain = body(request("POST", "/documents/doc/assignments"));
+        assertThat(plain.has("hide_signers")).isFalse();
+        assertThat(plain.has("hide_signer_count")).isFalse();
+
+        payload.setHideSignerCount(false);
+        envelope.setHideSignerCount(false);
+        options.setHideSignerCount(false);
+        ok("{\"id\":\"assignment\",\"hide_signers\":true}");
+        assignment = client.assignments.create("doc", payload);
+        assertThat(assignment.getHideSigners()).isTrue();
+        assertThat(assignment.getHideSignerCount()).isNull();
+        assertHidden(request("POST", "/documents/doc/assignments"), false);
+        ok("{}");
+        client.envelopes.create(envelope);
+        assertHidden(request("POST", "/accounts/acc/envelopes"), false);
+        ok("{}");
+        client.documents.createFromTemplate("template", signers, options);
+        assertHidden(request("POST", "/accounts/acc/templates/template/documents"), false);
+    }
+
+    private void assertHidden(RecordedRequest sent) throws IOException {
+        assertHidden(sent, true);
+    }
+
+    private void assertHidden(RecordedRequest sent, boolean count) throws IOException {
+        JsonNode body = body(sent);
+        assertThat(body.get("hide_signers")).isEqualTo(JSON.readTree("true"));
+        assertThat(body.get("hide_signer_count")).isEqualTo(JSON.readTree(String.valueOf(count)));
+    }
+
+    @Test
+    void collectEstimateNeedsNoEntriesButCreationDoes() throws Exception {
+        var payload = new CreateAssignmentPayload().setMethod("collect").setSignerStrings("signer");
+        ok("{}");
+        client.assignments.estimateCost("doc", payload);
+        assertThat(body(request("POST", "/documents/doc/assignments/estimate-cost")))
+                .isEqualTo(JSON.readTree("{\"method\":\"collect\",\"signers\":[{\"id\":\"signer\"}]}"));
+        assertThatThrownBy(() -> client.assignments.create("doc", payload)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> client.assignments.schedule("doc", payload, "2030-01-01T12:00:00Z"))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void tagNamesAreMeasuredAfterSpacesCollapse() throws Exception {
+        ok("{\"id\":\"tag\"}");
+        client.tags.create(new CreateTagPayload("a".repeat(62) + "   b"));
+        request("POST", "/accounts/acc/tags");
+        assertThatThrownBy(() -> client.tags.create(new CreateTagPayload("a".repeat(63) + "   b")))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void collectFieldsCarryDocumentSpecificNameAndRequirement() throws Exception {
+        var box = new DisplaySettings(10, 20, 100, 30, 12);
+        var payload = new CreateAssignmentPayload().setMethod("collect").setCollectEntries(List.of(
+                new CollectAssignmentEntry("page", List.of(
+                        new CollectFieldPlacement("signer", "field", box, null, "Job title", false),
+                        new CollectFieldPlacement("signer", "other", box)))));
+        ok("{\"id\":\"assignment\",\"items\":[{\"id\":\"item\",\"field_name\":\"Job title\"}]}");
+        var assignment = client.assignments.create("doc", payload);
+        assertThat(assignment.getItems().getFirst().getFieldName()).isEqualTo("Job title");
+        JsonNode fields = body(request("POST", "/documents/doc/assignments")).at("/entries/0/fields");
+        assertThat(fields.get(0).get("field_name").asText()).isEqualTo("Job title");
+        assertThat(fields.get(0).get("field_required").isBoolean()).isTrue();
+        assertThat(fields.get(0).get("field_required").asBoolean()).isFalse();
+        assertThat(fields.get(1).has("field_name")).isFalse();
+        assertThat(fields.get(1).has("field_required")).isFalse();
+        ok("{}");
+        client.assignments.estimateCost("doc", payload.setSignerStrings("signer"));
+        assertThat(body(request("POST", "/documents/doc/assignments/estimate-cost")).at("/entries/0/fields"))
+                .isEqualTo(fields);
+    }
+
+    @Test
+    void signerUpdateCanCancelEarlierLinks() throws Exception {
+        ok("{\"id\":\"signer\"}");
+        client.signers.update("signer", new UpdateSignerPayload().setEmail("new@example.com")
+                .setCancelPreviousLinks(true));
+        assertThat(body(request("PUT", "/accounts/acc/signers/signer")))
+                .isEqualTo(JSON.readTree("{\"email\":\"new@example.com\",\"cancel_previous_links\":true}"));
+        ok("{\"id\":\"signer\"}");
+        client.signers.update("signer", new UpdateSignerPayload().setEmail("new@example.com"));
+        assertThat(body(request("PUT", "/accounts/acc/signers/signer")))
+                .isEqualTo(JSON.readTree("{\"email\":\"new@example.com\"}"));
+        assertThatThrownBy(() -> client.signers.update("signer",
+                new UpdateSignerPayload().setCancelPreviousLinks(true))).isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void dispatchListSendsTheSortOrder() throws Exception {
+        ok("[]");
+        client.webhooks.listDispatches(new ListDispatchesParams().setSort("-delivered"));
+        request("GET", "/accounts/acc/webhooks?sort=-delivered");
     }
 }

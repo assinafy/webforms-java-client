@@ -79,8 +79,22 @@ public final class TagResource extends BaseResource {
      * @return created tag
      */
     public Tag create(CreateTagPayload payload, Map<String, String> params, String accountId) {
+        return create(payload, params, null, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{account_id}/tags} with an optional {@code Idempotency-Key}.
+     *
+     * @param payload required tag fields
+     * @param params optional comma-separated tag usage fields in {@code expand}
+     * @param idempotencyKey unique creation key; repeating it returns the first result. Null sends no key
+     * @param accountId account override, or {@code null} for the client default
+     * @return created or existing tag
+     */
+    public Tag create(CreateTagPayload payload, Map<String, String> params, String idempotencyKey,
+            String accountId) {
         validateCreatePayload(payload);
-        return httpPost(accountPath(accountId) + "/tags", payload, Tag.class, params);
+        return httpPostIdempotent(accountPath(accountId) + "/tags", payload, Tag.class, idempotencyKey, params);
     }
 
     /**
@@ -186,7 +200,7 @@ public final class TagResource extends BaseResource {
     }
 
     private void assertNameLength(String name) {
-        if (name != null && name.strip().length() > MAX_TAG_NAME_LENGTH) {
+        if (name != null && name.strip().replaceAll("\\s+", " ").length() > MAX_TAG_NAME_LENGTH) {
             throw new ValidationException("Tag name must be at most " + MAX_TAG_NAME_LENGTH + " characters");
         }
     }

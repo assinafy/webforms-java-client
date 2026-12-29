@@ -116,7 +116,7 @@ public final class DocumentVerification {
     public void setPageCount(String pageCount) { this.pageCount = pageCount; }
 
     /**
-     * Returns {@code signer_count} as a string, or {@code null} when not verified.
+     * Returns {@code signer_count} as a string, or {@code null} when not verified or hidden by the sender.
      *
      * @return {@code signer_count} as a string, or {@code null} when not verified
      */
@@ -130,7 +130,7 @@ public final class DocumentVerification {
     public void setSignerCount(String signerCount) { this.signerCount = signerCount; }
 
     /**
-     * Returns completed signer count, or {@code null} when not verified.
+     * Returns completed signer count, or {@code null} when not verified or hidden by the sender.
      *
      * @return completed signer count, or {@code null} when not verified
      */

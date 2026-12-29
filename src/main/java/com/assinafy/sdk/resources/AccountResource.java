@@ -47,14 +47,26 @@ public final class AccountResource extends BaseResource {
     }
 
     /**
-     * {@code POST /accounts} with {@code {name, notification_sender_type?}}.
+     * {@code POST /accounts} with {@code {name, primary_color?, secondary_color?,
+     * notification_sender_type?}}.
      *
      * @param payload required account fields
      * @return created workspace
      */
     public WorkspaceAccount create(AccountPayload payload) {
+        return create(payload, null);
+    }
+
+    /**
+     * {@code POST /accounts} with an optional {@code Idempotency-Key}.
+     *
+     * @param payload required account fields
+     * @param idempotencyKey unique creation key; repeating it returns the first result. Null sends no key
+     * @return created or existing workspace
+     */
+    public WorkspaceAccount create(AccountPayload payload, String idempotencyKey) {
         validatePayload(payload, true);
-        return httpPost("/accounts", payload, WorkspaceAccount.class);
+        return httpPostIdempotent("/accounts", payload, WorkspaceAccount.class, idempotencyKey);
     }
 
     /**
@@ -268,7 +280,8 @@ public final class AccountResource extends BaseResource {
         if (creating && payload.getRequireMfa() != null) {
             throw new ValidationException("require_mfa is only available on account updates");
         }
-        if (!creating && payload.getName() == null && sender == null && payload.getRequireMfa() == null) {
+        if (!creating && payload.getName() == null && sender == null && payload.getRequireMfa() == null
+                && payload.getColors().isEmpty()) {
             throw new ValidationException("At least one account attribute is required");
         }
     }

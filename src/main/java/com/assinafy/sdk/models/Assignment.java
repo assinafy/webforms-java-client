@@ -225,4 +225,34 @@ public final class Assignment {
      * @param signingUrls value of {@code signing_urls}
      */
     public void setSigningUrls(List<SigningUrl> signingUrls) { this.signingUrls = signingUrls; }
+
+    @JsonProperty("hide_signers")
+    private Boolean hideSigners;
+
+    /**
+     * Returns true when signers are hidden from each other, or null when the API omits the setting
+     * @return true when signers are hidden from each other, or null when the API omits the setting
+     */
+    public Boolean getHideSigners() { return hideSigners; }
+
+    /**
+     * Sets {@code hide_signers}.
+     * @param value value of {@code hide_signers}
+     */
+    public void setHideSigners(Boolean value) { hideSigners = value; }
+
+    @JsonProperty("hide_signer_count")
+    private Boolean hideSignerCount;
+
+    /**
+     * Returns true when the number of signers is hidden too, or null when the API omits the setting
+     * @return true when the number of signers is hidden too, or null when the API omits the setting
+     */
+    public Boolean getHideSignerCount() { return hideSignerCount; }
+
+    /**
+     * Sets {@code hide_signer_count}.
+     * @param value value of {@code hide_signer_count}
+     */
+    public void setHideSignerCount(Boolean value) { hideSignerCount = value; }
 }

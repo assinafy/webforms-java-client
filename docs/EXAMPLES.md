@@ -186,7 +186,7 @@ WorkspaceAccount account = client.accounts.get();                              /
 WorkspaceAccount created = client.accounts.create(                             // POST /accounts
     new AccountPayload("Legal Operations").setNotificationSenderType("Account"));
 WorkspaceAccount renamed = client.accounts.update(                             // PUT /accounts/{defaultId}
-    new AccountPayload().setName("Legal"));
+    new AccountPayload().setName("Legal").setPrimaryColor("0055ff").setSecondaryColor(null)); // null clears
 
 AccountTheme theme = client.accounts.getTheme();                               // GET .../theme
 AccountLogo stored = client.accounts.uploadLogoWithMetadata(pngBytes, "logo.png");
@@ -215,8 +215,11 @@ Upload a logo once with `POST /accounts/{accountId}/logo`, using multipart field
 {"mime_type":"image/png","version":1797361154,"updated_at":"2026-12-15T18:59:14Z"}
 ```
 
-Account creation requires `name`. Both creation and update accept `notification_sender_type` (`User` or
-`Account`). To require MFA for members in Assinafy apps, the owner first enables MFA on their own login.
+The update sends `{"name":"Legal","primary_color":"0055ff","secondary_color":null}`. Uncalled color setters
+leave the stored colors unchanged.
+
+Account creation requires `name`. Both creation and update accept `primary_color`, `secondary_color` and
+`notification_sender_type` (`User` or `Account`). To require MFA for members in Assinafy apps, the owner first enables MFA on their own login.
 
 ```java
 WorkspaceAccount workspace = client.accounts.update(new AccountPayload().setRequireMfa(true));
@@ -517,10 +520,15 @@ by this API.
 DocumentDetails doc = client.documents.upload(new File("contract.pdf"));
 DocumentDetails doc2 = client.documents.upload(pdfBytes, "contract.pdf");
 DocumentDetails doc3 = client.documents.upload(new File("terms.docx")); // .doc, .docx and .odt become PDF
+DocumentDetails doc4 = client.documents.upload(new File("contract.pdf"), null, savedKey, null); // recoverable
 ```
 
 Request: `multipart/form-data` with a single `file` part (a PDF, or a `.doc`, `.docx` or `.odt` file the API
 converts to PDF; max 25 MB and 2,000 pages). The converted document keeps the name with a `.pdf` extension.
+The last call sends `Idempotency-Key`. Save a new key per upload and repeat it only after a lost response: the
+API then returns that document as it is now. An OAuth token needs `documents:read` as well, or the key is
+ignored and a repeat creates another document. Accounts, signers, fields, tags and teams
+[accept keys too](API_REFERENCE.md#idempotent-creation).
 Response `data`:
 
 ```json
@@ -550,7 +558,7 @@ DocumentDetails details = client.documents.details(doc.getId());      // alias: 
 DocumentDetails ready   = client.documents.waitUntilReady(doc.getId(), 60_000, 2_000);
 ```
 
-Response `data` (once processed — note the populated `pages` and `assignment`):
+Response `data` (once processed — note the populated `pages`; `assignment` stays null until you send):
 
 ```json
 {
@@ -643,7 +651,8 @@ DocumentVerification verification = client.documents.verify(signatureHash);
 if (verification.getIsValid()) { /* signed & valid */ }
 ```
 
-Response `data` (an invalid/unknown hash returns `is_valid: false` with a `message`; `page_count`/`signer_count`
+Response `data` (an invalid/unknown hash returns `is_valid: false` with a `message`; counts are
+null when the sender hid them; `page_count`/`signer_count`
 are strings):
 
 ```json
@@ -893,8 +902,21 @@ client.signers.update(signer.getId(), new UpdateSignerPayload().setEmail("")); /
 client.signers.delete(signer.getId());                                       // DELETE .../signers/{id}
 ```
 
+Recover a creation with a saved key, or replace links already sent when correcting a contact:
+
+```java
+Signer recovered = client.signers.create(new CreateSignerPayload("John Doe", "john@example.com"), savedKey, null);
+client.signers.update(recovered.getId(), new UpdateSignerPayload()
+    .setEmail("john.doe@example.com").setCancelPreviousLinks(true));
+```
+
+The update sends `{"email":"john.doe@example.com","cancel_previous_links":true}` and returns the signer. It
+affects links that open without a code and sends no message, so resend the invitation afterwards. A signer who has
+signed keeps their link; in an envelope, once they have signed all its documents.
+
 An empty `email`, `whatsapp_phone_number`, or `government_id` clears it; a Java `null` omits it. The API blocks
-changing a channel already verified on an in-flight document. Changing an unverified channel rotates pending
+changing a channel already verified on an in-flight document, or on an envelope with another of their documents in
+flight. Changing an unverified channel rotates pending
 access/verification codes, so resend the invitation.
 
 ## Assignments
@@ -955,6 +977,31 @@ still running. HTTP 429 `FreePlanEmailLimit` carries a wait time in `getRetryAft
 }
 ```
 
+### Hide signers from each other
+
+On a paid plan, keep each signer from seeing who else signs, and optionally how many people sign.
+
+```java
+var privateRequest = new CreateAssignmentPayload().setSignerStrings(firstSignerId, secondSignerId)
+    .setHideSigners(true).setHideSignerCount(true);
+CostEstimate price = client.assignments.estimateCost(documentId, privateRequest);
+Assignment sent = client.assignments.create(documentId, privateRequest, savedKey);
+boolean hidden = Boolean.TRUE.equals(sent.getHideSigners());
+```
+
+```json
+{
+  "method": "virtual",
+  "signers": [{"id": "signer-a"}, {"id": "signer-b"}],
+  "hide_signers": true,
+  "hide_signer_count": true
+}
+```
+
+The response is an [Assignment](API_REFERENCE.md#response-payload-catalog) with `"hide_signers": true` and
+`"hide_signer_count": true`. The Free plan returns 403 `PlanRestricted`. `CreateEnvelopePayload` and
+`CreateDocumentFromTemplateOptions` have the same setters.
+
 ### One contact in two capacities
 
 Use one exact contact ID with two different explicit labels. Keep steps, verification, notification
@@ -1002,7 +1049,7 @@ if (!cost.getHasSufficientResources()) {
 ```
 
 For a qualified ICP-Brasil signature, use `DigitalCertificate` with `method: "virtual"` after storing the
-signer's CPF in `government_id`. That signer must be alone in its signing step and the account must have
+signer's CPF or CNPJ in `government_id`. That signer must be alone in its signing step and the account must have
 the feature enabled:
 
 ```java
@@ -1124,7 +1171,8 @@ request the flag with `GET /sign?expand=require_scroll_to_end` using the signer 
 ```java
 DocumentDetails view = client.signerSelf.getSign(signerAccessCode, null, "require_scroll_to_end", null);
 boolean required = Boolean.TRUE.equals(view.getRequireScrollToEnd());
-if (signerConfirmed && (!required || reachedEnd)) {
+boolean closed = Boolean.TRUE.equals(view.getSignerAccessClosed()); // closed views carry no assignment
+if (!closed && signerConfirmed && (!required || reachedEnd)) {
     client.assignments.signEntries(view.getId(), view.getAssignment().getId(), signerAccessCode,
             List.of(), reachedEnd);
 }
@@ -1481,7 +1529,7 @@ client.webhooks.update(new RegisterWebhookPayload(sub.getUrl(), sub.getEmail())
 client.webhooks.inactivate();                                       // PUT .../webhooks/inactivate (stop deliveries)
 List<WebhookEventTypeInfo> types = client.webhooks.listEventTypes();// GET /webhooks/event-types
 PaginatedResult<WebhookDispatch> dispatches = client.webhooks.listDispatches(   // GET /accounts/{id}/webhooks
-    new ListDispatchesParams().setEndpointId(endpointId).setDelivered(false).setPerPage(20));
+    new ListDispatchesParams().setEndpointId(endpointId).setDelivered(false).setSort("-created_at").setPerPage(20));
 client.webhooks.retryDispatch(dispatchId);                          // POST .../webhooks/{dispatchId}/retry
 ```
 
@@ -1586,6 +1634,31 @@ The update returns the choice definition with `"display":"menu"`.
 ]
 ```
 
+Rename a field or change whether it is required for one document, without editing its definition:
+
+```java
+var placement = new CollectFieldPlacement(signerId, fieldId,
+    new DisplaySettings(69, 282, 421, 45, 22), null, "Job title", false);
+var collect = new CreateAssignmentPayload().setMethod("collect")
+    .setCollectEntries(List.of(new CollectAssignmentEntry(pageId, List.of(placement))));
+Assignment assignment = client.assignments.create(documentId, collect, savedKey);
+String shownName = assignment.getItems().getFirst().getFieldName(); // "Job title"
+```
+
+```json
+{
+  "method": "collect",
+  "entries": [{
+    "page_id": "page-id",
+    "fields": [{
+      "signer_id": "signer-id", "field_id": "field-id",
+      "field_name": "Job title", "field_required": false,
+      "display_settings": {"left": 69.0, "top": 282.0, "width": 421.0, "height": 45.0, "fontSize": 22.0}
+    }]
+  }]
+}
+```
+
 For immediate collect creation, the placed fields can identify the signers. Supply explicit signers for
 estimates and scheduling. Use the actual assignment item IDs and the signer's selected values. Submit only
 after verification, image upload and explicit consent. The signing request body is a JSON array with
@@ -1610,13 +1683,14 @@ client.assignments.sign(documentId, assignmentId, signerAccessCode, List.of(
 PaginatedResult<TemplateListItem> templates = client.templates.list(Map.of(
     "search", "NDA", "status", "Ready", "tags", "legal,hr", "sort", "-updated_at"));
 TemplateDetails template = client.templates.get(templateId);                  // GET .../templates/{id}
-TemplateRole firstRole = template.getRoles().get(0);
+TemplateRole signerRole = template.getRoles().stream()
+    .filter(role -> "Signer".equals(role.getAssignmentType())).findFirst().orElseThrow();
 
 var options = new CreateDocumentFromTemplateOptions()
     .setName("NDA - Example Signer").setRequireSignatureImage(true)
     .setTemplateEditorFields(List.of(new TemplateEditorField(editorFieldId, "Example Signer")))
     .setTags(List.of("Generated"));
-var signers = List.of(new TemplateSigner(firstRole.getId(), signerId).setSignAs("Buyer")
+var signers = List.of(new TemplateSigner(signerRole.getId(), signerId).setSignAs("Buyer")
     .setVerificationMethod("Email").setNotificationMethods(List.of("Email")).setStep(1));
 CostEstimate cost = client.documents.estimateCostFromTemplate(templateId, signers, options, null);
 if (!Boolean.TRUE.equals(cost.getHasSufficientResources())) {
@@ -1626,22 +1700,23 @@ DocumentDetails doc = client.documents.createFromTemplate(templateId, signers, o
 
 // Without an ID, the account signer is found or created by email.
 DocumentDetails createdByEmail = client.documents.createFromTemplate(templateId,
-    List.of(new TemplateSigner(firstRole.getId())
+    List.of(new TemplateSigner(signerRole.getId())
         .setEmail("signer@example.com").setName("Example Signer")
-        .setWhatsappPhoneNumber("+5548999990000")));
+        .setWhatsappPhoneNumber("+5548999990000")), options);
 ```
 
 Template calls do not carry the assignment method; the server derives it from placed fields and rejects a
 certificate signer whose role has placed fields. The server enforces certificate-exclusive steps on creation.
-Use a template with one signing role for this example. With more roles, provide one mapping per role.
-The estimate omits contact details, steps and the idempotency header. It returns the same
+Use a template with one signing role for this example. With more signing roles, provide one
+mapping per role. Editor roles take none; send a value for every editor field through `setTemplateEditorFields`.
+The estimate omits contact details and the idempotency header. It returns the same
 [CostEstimate](API_REFERENCE.md#response-payload-catalog) as assignment pricing. The image requirement
 does not change the cost.
 
 ```json
 {
   "require_signature_image": true,
-  "signers": [{"role_id":"<role>","verification_method":"Email","notification_methods":["Email"],"sign_as":"Buyer"}]
+  "signers": [{"role_id":"<role>","verification_method":"Email","notification_methods":["Email"],"sign_as":"Buyer","step":1}]
 }
 ```
 
@@ -1784,13 +1859,13 @@ try {
 } catch (ApiException e) {
     // API returned an error (HTTP non-2xx or an error envelope) — includes server-side 400 validation errors
     System.err.println("API " + e.getStatusCode() + " " + e.getCode() + ": " + e.getMessage());
-    for (ApiException.FieldError field : e.getErrors()) {   // field-level refusals, empty when none
+    for (ApiException.FieldError field : e.getErrors()) {   // empty when none; field() is null for the whole request
         System.err.println("  " + field.field() + " " + field.code() + ": " + field.message());
     }
     System.err.println("Body: " + e.getResponseBody());
     if (e.getOAuthError() != null) {
         // RFC 6749 code: invalid_grant, invalid_client, invalid_target, unsupported_grant_type,
-        // or insufficient_scope — in which case getRequiredScope() names the scope to reconnect with.
+        // or insufficient_scope — in which case getRequiredScope() names the scope, or is null without a challenge.
         System.err.println("OAuth " + e.getOAuthError() + " scope=" + e.getRequiredScope());
     }
     // X-Rate-Limit-Limit / -Remaining / -Reset of the failed response, or null when absent.
@@ -1799,7 +1874,7 @@ try {
     // FreePlanEmailLimit is a daily cap whose Retry-After can be hours away: reschedule instead of sleeping.
     if (e.getStatusCode() == 429 && e.getRetryAfterSeconds() != null && !"FreePlanEmailLimit".equals(e.getCode())) {
         try {
-            Thread.sleep(e.getRetryAfterSeconds() * 1000L); // honor Retry-After, or set options.maxRetries
+            Thread.sleep(e.getRetryAfterSeconds() * 1000L); // options.maxRetries covers reads only, never uploads
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
@@ -1937,8 +2012,28 @@ EmbedSession iframe = client.embed.createSession("doc-d", embeddedAssignment.get
 ```
 
 Load `iframe.url()` once in the registered parent origin within five minutes. Mint a fresh session on reopening.
-Keep the URL out of logs and browser storage. Configure the parent page's iframe permissions and handle the
-hosted page's messages according to the API's Embedded Signing Guide; the SDK does not execute browser code.
+Keep the URL out of logs and browser storage. In the browser, pass the URL to the
+`@assinafy/embed-sdk` npm package, which mounts the iframe, checks message origins and emits these events:
+
+```js
+import { create } from "@assinafy/embed-sdk";
+const signing = create({ sessionUrl: url }); // url comes from your backend
+signing.on("signed", ({ document_id }) => signing.destroy());
+signing.on("error", ({ code }) => signing.destroy());
+signing.mount("#signing");
+```
+
+| Event | Payload |
+|---|---|
+| `ready` | `document_id`, `signer_id`; repeats when the frame reloads |
+| `signed`, `declined` | `document_id`, `signer_id`, `via` (`embed` or `external`), `document_ids?` for an envelope |
+| `resize` | `height` |
+| `error` | `code`, `message` |
+
+Error codes are `origin_not_allowed`, `session_expired`, `not_embedded`, `document_unavailable`,
+`already_signed`, `access_closed` and `handshake_timeout`. For an expired session or a handshake timeout, mint a
+new session. Confirm the outcome on your backend through webhooks.
+
 Removing an origin uses `client.embed.deleteOrigin(origin.id())`, returns `data: []`, and removing the last one
 disables new sessions.
 

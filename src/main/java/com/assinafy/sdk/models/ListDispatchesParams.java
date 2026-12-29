@@ -118,4 +118,19 @@ public final class ListDispatchesParams {
      * @return this parameter object
      */
     public ListDispatchesParams setTo(Long to) { this.to = to; return this; }
+
+    private String sort;
+
+    /**
+     * Returns the sort order.
+     * @return sort order, or null for the API default
+     */
+    public String getSort() { return sort; }
+
+    /**
+     * Sorts by {@code created_at} or {@code delivered}; prefix with {@code -} for descending order.
+     * @param value sort order, or null for the API default {@code -created_at}
+     * @return these parameters
+     */
+    public ListDispatchesParams setSort(String value) { sort = value; return this; }
 }

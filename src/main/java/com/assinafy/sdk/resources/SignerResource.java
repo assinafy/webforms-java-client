@@ -35,7 +35,19 @@ public final class SignerResource extends BaseResource {
      * @return created signer
      */
     public Signer create(CreateSignerPayload payload, String accountId) {
-        return createValidated(createBody(payload), accountId);
+        return create(payload, null, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{account_id}/signers} with an optional {@code Idempotency-Key}.
+     *
+     * @param payload required signer fields
+     * @param idempotencyKey unique creation key; repeating it returns the first result. Null sends no key
+     * @param accountId account override, or {@code null} for the client default
+     * @return created or existing signer
+     */
+    public Signer create(CreateSignerPayload payload, String idempotencyKey, String accountId) {
+        return createValidated(createBody(payload), idempotencyKey, accountId);
     }
 
     /**
@@ -63,7 +75,7 @@ public final class SignerResource extends BaseResource {
         }
 
         try {
-            return createValidated(body, id);
+            return createValidated(body, null, id);
         } catch (ApiException e) {
             // Recover a concurrent duplicate response only when an exact email match can now be found.
             if ((e.getStatusCode() == 400 || e.getStatusCode() == 409) && hasEmail) {
@@ -102,8 +114,8 @@ public final class SignerResource extends BaseResource {
         return create(payload, null);
     }
 
-    private Signer createValidated(Map<String, Object> body, String accountId) {
-        return httpPost(accountPath(accountId) + "/signers", body, Signer.class);
+    private Signer createValidated(Map<String, Object> body, String idempotencyKey, String accountId) {
+        return httpPostIdempotent(accountPath(accountId) + "/signers", body, Signer.class, idempotencyKey);
     }
 
     /**
@@ -277,6 +289,9 @@ public final class SignerResource extends BaseResource {
         if (payload.getGovernmentId() != null) body.put("government_id", payload.getGovernmentId());
         if (body.isEmpty()) {
             throw new ValidationException("At least one signer attribute is required");
+        }
+        if (payload.getCancelPreviousLinks() != null) {
+            body.put("cancel_previous_links", payload.getCancelPreviousLinks());
         }
         return body;
     }

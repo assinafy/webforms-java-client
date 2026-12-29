@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-29
+
+### Added
+- Hide signers, and how many there are, from each other on assignments, scheduled sends, envelopes and
+  template documents. `Assignment` returns both settings.
+- Rename a collect field or change whether it is required for a single document through
+  `CollectFieldPlacement`. `AssignmentItem.getFieldName()` returns the name used.
+- Pass an idempotency key when creating accounts, documents, signers, fields, tags and teams to recover the
+  record after a lost response.
+- Set or clear the workspace colors with `AccountPayload.setPrimaryColor` and `setSecondaryColor`.
+- Replace signing links already sent when changing a signer's contact with
+  `UpdateSignerPayload.setCancelPreviousLinks`.
+- Sort webhook delivery history with `ListDispatchesParams.setSort`.
+
+### Fixed
+- Template cost estimates send each signer's `step` and `embedded` settings.
+- Collect cost estimates no longer require `entries`.
+- Idempotency keys that are blank or have surrounding spaces are refused instead of being dropped or trimmed.
+- Tag names are measured after repeated spaces collapse.
+
+### Changed
+- `CollectFieldPlacement` has two more record components. Its existing constructors remain; record patterns that
+  deconstruct it need the new components.
+- `contracts.renew(documentId)` is deprecated because a renewal needs `term` or `end_date`.
+- The API reference lists refusal codes with the action to take, contract field codes and complete
+  status codes per operation.
+- Build with Maven Wrapper 3.4.0, Maven Source Plugin 3.5.0 and Maven Enforcer Plugin 3.8.0.
+
 ## [2.19.0] - 2026-12-24
 
 ### Added

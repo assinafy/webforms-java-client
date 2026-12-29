@@ -381,7 +381,8 @@ class DocumentResourceTest {
                 assertThat(estimate.getPath())
                         .isEqualTo("/accounts/acc/templates/template-1/documents/estimate-cost");
                 var priced = MAPPER.readTree(estimate.getBody().readUtf8()).path("signers").get(0);
-                assertThat(priced.size()).isEqualTo(3);
+                assertThat(priced.size()).isEqualTo(4);
+                assertThat(priced.path("step").asInt()).isOne();
                 assertThat(priced.path("role_id").asText()).isEqualTo("role-1");
                 assertThat(priced.path("verification_method").asText()).isEqualTo(method);
                 assertThat(priced.path("notification_methods").get(0).asText()).isEqualTo(channel);
@@ -390,7 +391,7 @@ class DocumentResourceTest {
     }
 
     @Test
-    void templateRoleRulesAreResolvedByTheServerAndEstimatesOmitSteps() throws Exception {
+    void templateRoleRulesAreResolvedByTheServerAndEstimatesSendSteps() throws Exception {
         List<TemplateSigner> signers = List.of(
                 new TemplateSigner("signing-role", "signer-1")
                         .setVerificationMethod("DigitalCertificate").setStep(1),
@@ -401,7 +402,7 @@ class DocumentResourceTest {
         server.enqueue(okJson(Map.of("total_credits", 2)));
         assertThat(resource.estimateCostFromTemplate("template-1", signers).getTotalCredits()).isEqualTo(2);
         JsonNode priced = MAPPER.readTree(server.takeRequest().getBody().readUtf8()).path("signers");
-        assertThat(priced.get(0).has("step")).isFalse();
+        assertThat(priced.get(0).path("step").asInt()).isOne();
         assertThat(priced.get(1).has("id")).isFalse();
     }
 
@@ -477,15 +478,15 @@ class DocumentResourceTest {
     }
 
     @Test
-    void estimateTemplateCost_sendsOnlyRoleCapacityAndChannels() throws Exception {
+    void estimateTemplateCost_omitsSignerIdentity() throws Exception {
         server.enqueue(okJson(Map.of("has_sufficient_resources", true)));
 
         resource.estimateCostFromTemplate("template-1", List.of(new TemplateSigner("role-1", "signer-1")
                 .setVerificationMethod("Email").setNotificationMethods(List.of("Email"))
-                .setSignAs("Buyer").setStep(2)));
+                .setSignAs("Buyer").setStep(2).setEmbedded(true)));
 
         assertThat(server.takeRequest().getBody().readUtf8()).isEqualTo("{\"signers\":[{\"role_id\":\"role-1\","
-                + "\"sign_as\":\"Buyer\",\"verification_method\":\"Email\",\"notification_methods\":[\"Email\"]}]}");
+                + "\"sign_as\":\"Buyer\",\"verification_method\":\"Email\",\"notification_methods\":[\"Email\"],\"step\":2,\"embedded\":true}]}");
     }
 
     @Test

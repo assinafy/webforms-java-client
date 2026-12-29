@@ -144,7 +144,7 @@ public final class ContractResource extends BaseResource {
      * write with HTTP 409.
      *
      * @param documentId required contract document identifier
-     * @param payload optional renewal values, or {@code null} for an empty body
+     * @param payload renewal values with the current {@code term} or a later {@code end_date}
      * @param accountId account override, or {@code null} for the client default
      * @return renewed contract
      */
@@ -156,7 +156,7 @@ public final class ContractResource extends BaseResource {
      * {@code POST /accounts/{accountId}/documents/{documentId}/contract/renew} in the default account.
      *
      * @param documentId required contract document identifier
-     * @param payload optional renewal values, or {@code null} for an empty body
+     * @param payload renewal values with the current {@code term} or a later {@code end_date}
      * @return renewed contract
      */
     public DocumentContract renew(String documentId, ContractRenewalPayload payload) {
@@ -169,7 +169,10 @@ public final class ContractResource extends BaseResource {
      *
      * @param documentId required contract document identifier
      * @return renewed contract
+     * @deprecated the API requires {@code term} or {@code end_date}; use
+     *             {@link #renew(String, ContractRenewalPayload)}
      */
+    @Deprecated
     public DocumentContract renew(String documentId) { return renew(documentId, null, null); }
 
     /**

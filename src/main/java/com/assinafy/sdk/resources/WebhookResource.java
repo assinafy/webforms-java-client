@@ -477,7 +477,8 @@ public final class WebhookResource extends BaseResource {
         if (params == null) return Map.of();
         return queryParams("page", params.getPage(), "per-page", params.getPerPage(),
                 "endpoint_id", nonBlank(params.getEndpointId()), "event", nonBlank(params.getEvent()),
-                "delivered", params.getDelivered(), "from", params.getFrom(), "to", params.getTo());
+                "delivered", params.getDelivered(), "from", params.getFrom(), "to", params.getTo(),
+                "sort", nonBlank(params.getSort()));
     }
 
     private static String nonBlank(String value) {

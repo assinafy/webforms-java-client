@@ -9,18 +9,18 @@ See the [API reference](docs/API_REFERENCE.md), [examples](docs/EXAMPLES.md) and
 
 ## Install
 
-The SDK requires Java 25+, Maven 3.9.16+ when using Maven, and TLS 1.2+.
+The SDK requires Java 25+, Maven 3.9.16–3.x when using Maven, and TLS 1.2+.
 
 ```xml
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.19.0</version>
+    <version>2.20.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.19.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.20.0'
 ```
 
 Use [GitHub Packages](docs/INSTALLATION.md#github-packages) if this version is unavailable on Maven Central.
@@ -81,7 +81,7 @@ See [approvals, handoffs and sender replacements](docs/EXAMPLES.md#approvals-han
 | `Email` | `Email` | Default, one-time code |
 | `Whatsapp` | `Whatsapp` | Paid-plan notification channel |
 | `IdDocumentFaceMatchBasic` | `Email` or `Whatsapp` | Feature enabled, signer CPF, explicit biometric consent |
-| `DigitalCertificate` | `Email` or `Whatsapp` | Feature enabled, CPF, `virtual`, signer alone in its step |
+| `DigitalCertificate` | `Email` or `Whatsapp` | Feature enabled, CPF or CNPJ, `virtual`, signer alone in its step |
 
 DigitalCertificate supports the signer's ICP-Brasil A1/A3 certificate through the browser Web PKI flow and
 produces a qualified PAdES artifact. Biometric `InReview` allows signing but holds certification until the
@@ -97,13 +97,14 @@ client.signerSelf.confirmSignerData(document.getId(), signerAccessCode,
     new ConfirmSignerDataPayload().setEmail(signer.getEmail()).setHasAcceptedTerms(termsAccepted));
 DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode, null, "require_scroll_to_end", null);
 boolean mustScroll = Boolean.TRUE.equals(signingView.getRequireScrollToEnd());
-if (termsAccepted && signerConfirmed && (!mustScroll || reachedEnd)) {
+boolean closed = Boolean.TRUE.equals(signingView.getSignerAccessClosed());
+if (!closed && termsAccepted && signerConfirmed && (!mustScroll || reachedEnd)) {
     client.assignments.signEntries(signingView.getId(), assignment.getId(), signerAccessCode, List.of(), reachedEnd);
 }
 ```
 
 Before sending, use `setRequireScrollToEnd(true)` to require scrolling. Set `reachedEnd` only after the signer
-reaches the end. Use `setRequireSignatureImage(true)` to require a [saved signature](docs/EXAMPLES.md#signature-images)
+reaches the end. On paid plans, `setHideSigners(true)` hides signers from each other. Use `setRequireSignatureImage(true)` to require a [saved signature](docs/EXAMPLES.md#signature-images)
 for virtual signing. For `collect`, upload both signature and initials and submit [field values](docs/EXAMPLES.md#field-definitions).
 For biometrics, check `getIdentityVerification` and obtain consent before `startIdentityVerification`.
 Wait for certification by webhook or polling. For a qualified signature, request `pades`.

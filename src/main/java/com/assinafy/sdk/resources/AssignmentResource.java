@@ -94,7 +94,7 @@ public final class AssignmentResource extends BaseResource {
      * "Email"|"Whatsapp"|"DigitalCertificate"|"IdDocumentFaceMatchBasic",
      * "notification_methods": ["Email"|"Whatsapp"], "step", "sign_as", "embedded"}],
      * "entries", "message", "expires_at", "copy_receiver_ids", "reminder", "require_scroll_to_end",
-     * "require_signature_image", "max_total_credits", "allow_handoff",
+     * "require_signature_image", "hide_signers", "hide_signer_count", "max_total_credits", "allow_handoff",
      * "approvers": [{"id", "verification_method"}]}}. Each signer
      * {@code id} is required; {@code method} defaults to virtual and {@code collect} also requires
      * {@code entries}. For collect creation the API can infer signers from the placed fields.
@@ -159,8 +159,9 @@ public final class AssignmentResource extends BaseResource {
      * assignment without creating it. Each signer can supply {@code id}, {@code step}, {@code embedded},
      * {@code sign_as}, {@code verification_method} and {@code notification_methods}. Include IDs to price
      * a signer in two capacities once. Include signer IDs with {@code approvers}. Estimates also send
-     * {@code allow_handoff} when specified. Inspect {@link CostEstimate#getHasSufficientResources()} and
-     * {@link CostEstimate#getBlockingReason()} before creating.
+     * {@code allow_handoff}, {@code hide_signers} and {@code hide_signer_count} when specified. A
+     * {@code collect} estimate needs {@code entries} only when a signer is listed in two capacities. Inspect
+     * {@link CostEstimate#getHasSufficientResources()} and {@link CostEstimate#getBlockingReason()} before creating.
      *
      * @param documentId required document identifier
      * @param payload required virtual or collect estimate body
@@ -291,7 +292,7 @@ public final class AssignmentResource extends BaseResource {
      * for the assignment.
      *
      * <p>Per the API, a {@code null} {@code expiresAt} is accepted and clears the expiration (the assignment no
-     * longer expires); a blank/empty string is rejected as it is not a valid ISO-8601 datetime. Prefer
+     * longer expires); a blank/empty string is rejected before the request. Prefer
      * {@link #clearExpiration(String, String)} when the intent is to remove the expiration.</p>
      *
      * @param documentId required document identifier
@@ -429,7 +430,7 @@ public final class AssignmentResource extends BaseResource {
         if (payload == null) {
             throw new ValidationException("Assignment payload is required");
         }
-        String method = assignmentMethod(payload.getMethod(), payload.getEntries());
+        String method = assignmentMethod(payload.getMethod(), payload.getEntries(), !estimate);
         List<SignerRef> signerRefs = payload.resolveSignerRefs();
         if (signerRefs.isEmpty() && (estimate || "virtual".equals(method))) {
             throw new ValidationException("At least one signer is required");
@@ -451,6 +452,8 @@ public final class AssignmentResource extends BaseResource {
         body.put("method", method);
         if (!signerRefs.isEmpty()) body.put("signers", signerRefs);
         if (payload.getAllowHandoff() != null) body.put("allow_handoff", payload.getAllowHandoff());
+        if (payload.getHideSigners() != null) body.put("hide_signers", payload.getHideSigners());
+        if (payload.getHideSignerCount() != null) body.put("hide_signer_count", payload.getHideSignerCount());
         if (payload.getApprovers() != null && !payload.getApprovers().isEmpty()) {
             validateApprovers(payload.getApprovers(), signerRefs);
             body.put("approvers", payload.getApprovers());

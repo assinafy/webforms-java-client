@@ -150,4 +150,43 @@ public final class CreateEnvelopePayload {
      * @return this model
      */
     public CreateEnvelopePayload setDocuments(List<EnvelopeDocumentPayload> value) { documents = value; return this; }
+
+    @JsonProperty("hide_signers")
+    private Boolean hideSigners;
+
+    /**
+     * Returns whether signers are hidden from each other.
+     * @return true when hidden, false when disabled, or null to omit
+     */
+    public Boolean getHideSigners() { return hideSigners; }
+
+    /**
+     * Hides signers, approvers and copy receivers from each signer. The sender is still named, even when
+     * they also sign, and watchers learn who declined. Requires a paid plan and cannot be combined with a {@code DigitalCertificate} signer.
+     * @param value true to hide, false to disable, or null to omit
+     * @return this payload
+     */
+    public CreateEnvelopePayload setHideSigners(Boolean value) {
+        hideSigners = value;
+        return this;
+    }
+
+    @JsonProperty("hide_signer_count")
+    private Boolean hideSignerCount;
+
+    /**
+     * Returns whether the number of signers is hidden too.
+     * @return true when hidden, false when disabled, or null to omit
+     */
+    public Boolean getHideSignerCount() { return hideSignerCount; }
+
+    /**
+     * Hides how many people sign. The API accepts true only together with {@code hide_signers}.
+     * @param value true to hide the number, false to disable, or null to omit
+     * @return this payload
+     */
+    public CreateEnvelopePayload setHideSignerCount(Boolean value) {
+        hideSignerCount = value;
+        return this;
+    }
 }

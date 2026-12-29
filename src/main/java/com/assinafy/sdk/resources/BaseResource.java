@@ -273,12 +273,12 @@ public abstract class BaseResource {
         }
     }
 
-    static String assignmentMethod(String method, List<?> entries) {
+    static String assignmentMethod(String method, List<?> entries, boolean entriesRequired) {
         if (method == null) return "virtual";
         if (!"virtual".equals(method) && !"collect".equals(method)) {
             throw new ValidationException("Assignment method must be 'virtual' or 'collect'");
         }
-        if ("collect".equals(method) && (entries == null || entries.isEmpty())) {
+        if (entriesRequired && "collect".equals(method) && (entries == null || entries.isEmpty())) {
             throw new ValidationException("At least one collect entry is required");
         }
         return method;
@@ -1026,10 +1026,28 @@ public abstract class BaseResource {
      * @return unwrapped response
      */
     protected <T> T httpPostIdempotent(String path, Object body, Class<T> dataType, String idempotencyKey) {
-        Request.Builder request = buildRequest("POST", path, body).newBuilder();
-        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            if (idempotencyKey.chars().anyMatch(c -> c < 32 || c > 126)) {
-                throw new ValidationException("Idempotency key must contain printable ASCII characters");
+        return httpPostIdempotent(path, body, dataType, idempotencyKey, Collections.emptyMap());
+    }
+
+    /**
+     * Sends a creation with an optional idempotency header and query parameters, without enabling retries.
+     * @param path API path
+     * @param body creation payload
+     * @param dataType response class
+     * @param idempotencyKey optional server-side creation key
+     * @param queryParams query parameters
+     * @param <T> response type
+     * @return unwrapped response
+     */
+    protected <T> T httpPostIdempotent(String path, Object body, Class<T> dataType, String idempotencyKey,
+            Map<String, String> queryParams) {
+        Request.Builder request = buildRequest("POST", path, body, queryParams).newBuilder();
+        if (idempotencyKey != null && !idempotencyKey.isEmpty()) {
+            // Dropping or trimming a malformed key would send a creation that cannot be recovered with it.
+            if (!idempotencyKey.equals(idempotencyKey.strip())
+                    || idempotencyKey.chars().anyMatch(c -> c < 32 || c > 126)) {
+                throw new ValidationException(
+                        "Idempotency key must be printable ASCII without leading or trailing spaces");
             }
             request.header("Idempotency-Key", idempotencyKey);
         }

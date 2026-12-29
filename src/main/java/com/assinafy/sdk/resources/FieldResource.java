@@ -38,8 +38,21 @@ public final class FieldResource extends BaseResource {
      * @return created field definition
      */
     public FieldDefinition create(CreateFieldPayload payload, String accountId) {
+        return create(payload, null, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{account_id}/fields} with an optional {@code Idempotency-Key}.
+     *
+     * @param payload required field definition
+     * @param idempotencyKey unique creation key; repeating it returns the first result. Null sends no key
+     * @param accountId account override, or {@code null} for the client default
+     * @return created or existing field definition
+     */
+    public FieldDefinition create(CreateFieldPayload payload, String idempotencyKey, String accountId) {
         validateCreatePayload(payload);
-        return httpPost(accountPath(accountId) + "/fields", payload, FieldDefinition.class);
+        return httpPostIdempotent(accountPath(accountId) + "/fields", payload, FieldDefinition.class,
+                idempotencyKey);
     }
 
     /**

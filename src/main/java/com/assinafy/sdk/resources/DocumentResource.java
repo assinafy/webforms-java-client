@@ -84,6 +84,19 @@ public final class DocumentResource extends BaseResource {
      * @return created document
      */
     public DocumentDetails upload(File file, String teamId, String accountId) {
+        return upload(file, teamId, null, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{accountId}/documents} with a key that identifies this upload.
+     * Repeating the key returns the document it created, whatever the file.
+     * @param file PDF, DOC, DOCX or ODT file
+     * @param teamId team identifier or null to omit it
+     * @param idempotencyKey unique creation key or null
+     * @param accountId workspace override or null
+     * @return created or existing document
+     */
+    public DocumentDetails upload(File file, String teamId, String idempotencyKey, String accountId) {
         if (file == null) {
             throw new ValidationException("File is required");
         }
@@ -91,7 +104,7 @@ public final class DocumentResource extends BaseResource {
             throw new ValidationException("File does not exist, is not a regular file, or is not readable");
         }
         MediaType type = uploadType(file.getName(), file.length());
-        return uploadMultipart(file.getName(), RequestBody.create(file, type), teamId, accountId);
+        return uploadMultipart(file.getName(), RequestBody.create(file, type), teamId, idempotencyKey, accountId);
     }
 
     /**
@@ -127,11 +140,26 @@ public final class DocumentResource extends BaseResource {
      * @return created document
      */
     public DocumentDetails upload(byte[] bytes, String fileName, String teamId, String accountId) {
+        return upload(bytes, fileName, teamId, null, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{accountId}/documents} with a key that identifies this upload.
+     * Repeating the key returns the document it created, whatever the file.
+     * @param bytes file contents
+     * @param fileName file name with supported extension
+     * @param teamId team identifier or null to omit it
+     * @param idempotencyKey unique creation key or null
+     * @param accountId workspace override or null
+     * @return created or existing document
+     */
+    public DocumentDetails upload(byte[] bytes, String fileName, String teamId, String idempotencyKey,
+            String accountId) {
         if (bytes == null || bytes.length == 0) {
             throw new ValidationException("File bytes are required");
         }
         MediaType type = uploadType(fileName, bytes.length);
-        return uploadMultipart(fileName, RequestBody.create(bytes, type), teamId, accountId);
+        return uploadMultipart(fileName, RequestBody.create(bytes, type), teamId, idempotencyKey, accountId);
     }
 
     /**
@@ -163,13 +191,13 @@ public final class DocumentResource extends BaseResource {
     }
 
     private DocumentDetails uploadMultipart(String fileName, RequestBody fileBody, String teamId,
-            String accountId) {
+            String idempotencyKey, String accountId) {
         MultipartBody.Builder multipart = new MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("file", fileName, fileBody);
         if (teamId != null) multipart.addFormDataPart("team_id", requireId(teamId, "Team ID"));
-        DocumentDetails document = httpPost(accountPath(accountId) + "/documents", multipart.build(),
-                DocumentDetails.class);
+        DocumentDetails document = httpPostIdempotent(accountPath(accountId) + "/documents", multipart.build(),
+                DocumentDetails.class, idempotencyKey);
         if (document == null || document.getId() == null) {
             throw new ValidationException("Upload succeeded but no document ID was returned");
         }
@@ -575,7 +603,8 @@ public final class DocumentResource extends BaseResource {
      * {@code POST /accounts/{account_id}/templates/{template_id}/documents} — generate a document from a
      * template. Each {@link TemplateSigner} binds a template role to a signer; optional {@code name},
      * {@code message}, {@code expires_at}, {@code editor_fields}, {@code tags}, {@code team_id},
-     * {@code require_signature_image} and {@code max_total_credits} come from {@code options}.
+     * {@code require_signature_image}, {@code hide_signers}, {@code hide_signer_count} and
+     * {@code max_total_credits} come from {@code options}.
      * The API derives the assignment method from the template and refuses certificate signers when their role
      * has placed fields. Certificate signers must also be alone in their signing step.
      *
@@ -655,10 +684,11 @@ public final class DocumentResource extends BaseResource {
 
     /**
      * {@code POST /accounts/{accountId}/templates/{templateId}/documents/estimate-cost}.
-     * The signature image requirement does not affect the price.
+     * The signature image and hidden signer settings do not affect the price.
      * @param templateId required template identifier
      * @param signers role mappings and signing methods
-     * @param options optional creation settings, of which only {@code require_signature_image} is sent
+     * @param options optional creation settings, of which only {@code require_signature_image},
+     *                {@code hide_signers} and {@code hide_signer_count} are sent
      * @param accountId workspace override, or null for the client default
      * @return template-generation credit estimate
      */
@@ -676,6 +706,8 @@ public final class DocumentResource extends BaseResource {
             if (signer.getNotificationMethods() != null) {
                 item.put("notification_methods", signer.getNotificationMethods());
             }
+            if (signer.getStep() != null) item.put("step", signer.getStep());
+            if (signer.getEmbedded() != null) item.put("embedded", signer.getEmbedded());
             return item;
         }).toList();
         return httpPost(accountPath(accountId) + "/templates/" + tmplId + "/documents/estimate-cost",
@@ -961,8 +993,12 @@ public final class DocumentResource extends BaseResource {
     private static Map<String, Object> templateBody(List<?> signers, CreateDocumentFromTemplateOptions options) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("signers", signers);
-        if (options != null && options.getRequireSignatureImage() != null) {
-            body.put("require_signature_image", options.getRequireSignatureImage());
+        if (options != null) {
+            if (options.getRequireSignatureImage() != null) {
+                body.put("require_signature_image", options.getRequireSignatureImage());
+            }
+            if (options.getHideSigners() != null) body.put("hide_signers", options.getHideSigners());
+            if (options.getHideSignerCount() != null) body.put("hide_signer_count", options.getHideSignerCount());
         }
         return body;
     }

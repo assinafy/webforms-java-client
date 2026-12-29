@@ -118,4 +118,19 @@ public final class AssignmentItem {
      * @param completed completion state
      */
     public void setCompleted(Boolean completed) { this.completed = completed; }
+
+    @JsonProperty("field_name")
+    private String fieldName;
+
+    /**
+     * Returns the name this document gave the field, or null when it keeps its own name
+     * @return the name this document gave the field, or null when it keeps its own name
+     */
+    public String getFieldName() { return fieldName; }
+
+    /**
+     * Sets {@code field_name}.
+     * @param value value of {@code field_name}
+     */
+    public void setFieldName(String value) { fieldName = value; }
 }

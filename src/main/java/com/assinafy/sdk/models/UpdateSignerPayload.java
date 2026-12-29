@@ -103,4 +103,25 @@ public final class UpdateSignerPayload {
         this.governmentId = governmentId;
         return this;
     }
+
+    @JsonProperty("cancel_previous_links")
+    private Boolean cancelPreviousLinks;
+
+    /**
+     * Returns whether earlier signing links stop working.
+     * @return true to cancel them, false to keep them, or null to omit
+     */
+    public Boolean getCancelPreviousLinks() { return cancelPreviousLinks; }
+
+    /**
+     * Replaces signing links already sent through the email or WhatsApp channel being changed, for
+     * {@code DigitalCertificate} and {@code IdDocumentFaceMatchBasic} signers. Nothing is sent: use the resend
+     * operation afterwards. The API rejects true when the update clears the channel.
+     * @param value true to cancel earlier links, false to keep them, or null to omit
+     * @return this payload
+     */
+    public UpdateSignerPayload setCancelPreviousLinks(Boolean value) {
+        cancelPreviousLinks = value;
+        return this;
+    }
 }

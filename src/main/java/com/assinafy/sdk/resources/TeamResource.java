@@ -52,8 +52,21 @@ public final class TeamResource extends BaseResource {
      * @return created team
      */
     public Team create(String name, String visibility, String accountId) {
+        return create(name, visibility, null, accountId);
+    }
+
+    /**
+     * {@code POST /accounts/{accountId}/teams} with an optional {@code Idempotency-Key}.
+     * @param name team name, at most 64 characters
+     * @param visibility team or sender, or null to omit
+     * @param idempotencyKey unique creation key; repeating it returns the first result. Null sends no key
+     * @param accountId workspace override or null
+     * @return created or existing team
+     */
+    public Team create(String name, String visibility, String idempotencyKey, String accountId) {
         requireValue(name, "Team name");
-        return httpPost(accountPath(accountId) + "/teams", fields(name, visibility), Team.class);
+        return httpPostIdempotent(accountPath(accountId) + "/teams", fields(name, visibility), Team.class,
+                idempotencyKey);
     }
 
     /**

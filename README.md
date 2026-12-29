@@ -9,18 +9,18 @@ Consulte a [referência](docs/API_REFERENCE.md), os [exemplos](docs/EXAMPLES.md)
 
 ## Instalação
 
-O SDK exige Java 25+, Maven 3.9.16+ quando usado com Maven e TLS 1.2+.
+O SDK exige Java 25+, Maven 3.9.16–3.x quando usado com Maven e TLS 1.2+.
 
 ```xml
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.19.0</version>
+    <version>2.20.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.19.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.20.0'
 ```
 
 Se a versão não estiver no Maven Central, use o [GitHub Packages](docs/INSTALLATION.md#github-packages).
@@ -81,7 +81,7 @@ Veja [aprovações, transferências e substituições](docs/EXAMPLES.md#approval
 | `Email` | `Email` | Padrão, código de uso único |
 | `Whatsapp` | `Whatsapp` | Canal de notificação de plano pago |
 | `IdDocumentFaceMatchBasic` | `Email` ou `Whatsapp` | Recurso ativo, CPF e consentimento biométrico explícito |
-| `DigitalCertificate` | `Email` ou `Whatsapp` | Recurso ativo, CPF, `virtual`, signatário sozinho na etapa |
+| `DigitalCertificate` | `Email` ou `Whatsapp` | Recurso ativo, CPF ou CNPJ, `virtual`, signatário sozinho na etapa |
 
 DigitalCertificate usa o certificado ICP-Brasil A1/A3 do signatário no fluxo Web PKI do navegador e produz
 PAdES qualificado. Na biometria, `InReview` permite assinar, mas segura a certificação até o workspace aprovar
@@ -97,13 +97,14 @@ client.signerSelf.confirmSignerData(document.getId(), signerAccessCode,
     new ConfirmSignerDataPayload().setEmail(signer.getEmail()).setHasAcceptedTerms(termsAccepted));
 DocumentDetails signingView = client.signerSelf.getSign(signerAccessCode, null, "require_scroll_to_end", null);
 boolean mustScroll = Boolean.TRUE.equals(signingView.getRequireScrollToEnd());
-if (termsAccepted && signerConfirmed && (!mustScroll || reachedEnd)) {
+boolean closed = Boolean.TRUE.equals(signingView.getSignerAccessClosed());
+if (!closed && termsAccepted && signerConfirmed && (!mustScroll || reachedEnd)) {
     client.assignments.signEntries(signingView.getId(), assignment.getId(), signerAccessCode, List.of(), reachedEnd);
 }
 ```
 
 Antes de enviar, use `setRequireScrollToEnd(true)` para exigir a rolagem e só marque `reachedEnd` quando o
-signatário chegar ao fim. Use `setRequireSignatureImage(true)` para exigir uma [imagem de assinatura](docs/EXAMPLES.md#signature-images)
+signatário chegar ao fim. Em planos pagos, `setHideSigners(true)` oculta um signatário do outro. Use `setRequireSignatureImage(true)` para exigir uma [imagem de assinatura](docs/EXAMPLES.md#signature-images)
 no modo virtual. Em `collect`, envie assinatura, rubrica e [valores dos campos](docs/EXAMPLES.md#field-definitions).
 Na biometria, consulte `getIdentityVerification` e obtenha consentimento antes de `startIdentityVerification`.
 Aguarde a certificação por webhook ou consulta. Para assinatura qualificada, solicite `pades`.
