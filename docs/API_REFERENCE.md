@@ -189,7 +189,7 @@ null to clear a value.
 | Account logo upload | `multipart/form-data` with binary image `file*` |
 | Document upload | `multipart/form-data` with `file*`: a PDF, or a `.doc`, `.docx` or `.odt` file converted to PDF; at most 25 MB and 2,000 pages |
 | Document rename | `{ "name": string* }`, maximum 255 characters |
-| Document tag replace/append | `{ "tags": [tagName, ...] }` |
+| Document tag replace/append | `{ "tags": [tagName, ...] }`, up to 1,000 names |
 | `DocumentContractInput` | Non-empty partial contract terms or amendment link; properties and null semantics are listed under [Tracked contracts](#tracked-contracts) |
 | `ContractRenewalPayload` | Any of `end_date`, `value`, `term`, `updated_at`; `term` is required unless an explicit later `end_date` is sent |
 | `ContractTerminationPayload` | Optional `reason` (maximum 500 characters) and `updated_at` write precondition |
@@ -218,7 +218,11 @@ null to clear a value.
 
 On signer updates, `full_name` cannot be cleared. Changing or clearing an email/WhatsApp channel already
 verified on an in-flight document returns HTTP 400; changing an unverified channel rotates its pending access
-and verification codes, so resend the invitation.
+and verification codes, so resend the invitation. A resend returns 400 when the signer's identity check was
+declined or abandoned. Resetting an assignment to the expiration it already has notifies nobody.
+
+The API checks a field's `regex` only for the `text`, `personName` and `companyName` types. With a `regex`, a
+value longer than 10,000 characters is invalid.
 
 `setCancelPreviousLinks(true)` also replaces the links that open a document without a code, used by
 `DigitalCertificate` and `IdDocumentFaceMatchBasic` signers, when the update changes the email or WhatsApp
@@ -527,6 +531,9 @@ connection. A refresh response must include a nonblank `access_token` and a new,
 Otherwise the SDK raises `ValidationException`. The user must reconnect because the old token may be retired. A client keeps the
 token it was built with, so call the API through one built with the renewed access token.
 
+An application that Assinafy has not verified holds at most 25 active connections, one per user and workspace.
+The authorize and token endpoints share 50 requests per minute for each IP address.
+
 The SDK sends each token and revoke request once: `client.oauth` follows no redirects, and OkHttp never re-sends
 one on its own — not after a connection failure, a `408`, or a `503` with `Retry-After: 0`. A dropped call
 raises `NetworkException`, and such a response `ApiException`. Do not re-send a refresh token after a failure
@@ -659,13 +666,14 @@ caller retry safe to recognize and refuse instead of advancing twice.
 }
 ```
 
-`is_active` defaults to true when it is not set in the Java payload. At least one event, a URL, and an email
-are required. The subscription operations act on the account's oldest webhook endpoint.
+`is_active` defaults to true when it is not set in the Java payload. A list of events, a URL, and an email
+are required; an empty list stops deliveries. The subscription operations act on the account's oldest webhook endpoint.
 
 ### Webhook endpoint
 
 `WebhookEndpointPayload` serves create and update. Unset properties are omitted, so an update changes only what
-is set. Create requires `url`, `email`, and at least one event:
+is set. Create requires `url`, `email`, and `events`. An empty `events` list keeps the endpoint
+registered and stops its deliveries:
 
 ```json
 {
@@ -772,7 +780,7 @@ Properties marked nullable or contextual may be null or absent. Date/time string
 | `WorkspaceAccount` / Account | `resource`, `id`, `name`, `primary_color?`, `secondary_color?`, `notification_sender_type` (`User\|Account`), `roles[]`, `require_mfa?`, `is_delete_allowed`, `limits?` (currently `webhook_endpoints`; detail only and forward-compatible), `signing_features?` (with `expand=signing_features`), `created_at` |
 | `AccountLogo` | `mime_type` (string or null), `version` (integer), `updated_at` (ISO 8601 or null) |
 | `AccountTheme` | `account_name`, `primary_color`, `secondary_color?`, `logo` |
-| `User` | `id`, `language?`, `name`, `email`, `telephone?`, `government_id?`, `is_email_verified`, `has_accepted_terms`, `is_password_set` (`false` for a social-login-only account), `is_mfa_enabled`, `created_at`, `to_be_deleted_at?` |
+| `User` | `id`, `language?`, `name`, `email`, `telephone?`, `government_id?`, `is_email_verified`, `has_accepted_terms`, `is_password_set` (`false` for a social-login-only account), `is_mfa_enabled`, `created_at`, `to_be_deleted_at?`, `accounts[]` (`WorkspaceAccount`, from `users.getSelf()` only) |
 | `NotificationPreferences` | The 16 [email preference keys](#notification-preferences) |
 | `DocumentStatsRow` | `period` (`YYYY-MM` or `YYYY-MM-DD`), `documents_uploaded`, `documents_sent`, `signature_requests`, `signature_requests_notification_email`, `signature_requests_notification_whatsapp`, `signature_requests_notification_bypass`, `signature_requests_verification_email`, `signature_requests_verification_whatsapp`, `signature_requests_verification_bypass`, `signature_requests_verification_digital_certificate`, `signature_requests_viewed`, `signature_requests_completed`, `documents_certified` |
 | `Signer` | `resource`, `language?`, `id`, `full_name`, `email?`, `whatsapp_phone_number?`, `government_id?`, `has_accepted_terms`; contextual fields: `has_signature`, `has_initial`, `is_signature_reusable`, `verification_method`, `identity_verification_status?` (`Pending\|InReview\|Approved\|Declined\|Expired\|Abandoned`), `notification_methods[]`, `step`, `notified`, `completed`, `notification_history[]`, `role?`, `allow_handoff?` |
@@ -789,7 +797,7 @@ Properties marked nullable or contextual may be null or absent. Date/time string
 | `SignerIdentityReview.Reviewer` | `id`, `name` |
 | `AssignmentSignerNotification` | `event`, `status` (`sent\|delivered\|opened\|failed`), `error_code?` (`MailboxFull`, `AddressNotFound`, `AddressSuppressed`, `ContentRejected`, `MarkedAsSpam`, `NotOnWhatsapp`, `RecipientRestricted`, `NotSent` or `Unknown`), `error_message?`, `sent_at?`, `failed_at?`, `delivered_at?`, `opened_at?` |
 | `Assignment` | `resource`, `id`, `document_id?` (null only after document deletion), `sender_email`, `method` (`virtual\|collect`), `expires_at?`, `message?`, `signers[]`, `copy_receivers[]` (`Signer` objects), `items[]`, `summary`, `signing_urls[]`, `hide_signers?`, `hide_signer_count?` (present only when true), `created_at` |
-| `AssignmentItem` | `id`, `page?`, `signer`, `field?`, `field_name?`, `display_settings`, `value?`, `completed` |
+| `AssignmentItem` | `id`, `page?`, `signer?` (null once the contact is deleted), `field?`, `field_name?`, `display_settings?` (typed `Object`: a JSON object, or `[]`, empty text or null for an item with no place on a page), `value?` (text for most fields, a number or boolean when signed as one, and possibly a list or object for `signature` and `initial`), `completed` |
 | `AssignmentSummary` | `signer_count`, `completed_count`, `signers[]` |
 | `SigningUrl` | `signer_id`, `url`, `embedded?` |
 | `CostEstimate` | `documents`, `credits`, `needs_extra_document`, `extra_document_cost`, `total_credits`, `breakdown[]`, `document_balance`, `credit_balance`, `has_sufficient_resources`, `blocking_reason?`, `message?` |
@@ -844,8 +852,8 @@ can count toward more than one notification channel. The SDK reads the optional 
 Account statistics require visibility across every team. Personal statistics exclude workspaces where the
 user lacks that visibility. OAuth applications can read only workspace statistics with `account:read`.
 
-Webhook history exposes `payload` and `response_body` only to owners. The server limits `response_body`
-to 2,000 characters. For email invitations completed through a signed-in Assinafy account, a separate
+Webhook history exposes `payload` and `response_body` only to owners. The server keeps up to 2,000 bytes
+of `response_body`; a longer one ends in `... (truncated)`. For email invitations completed through a signed-in Assinafy account, a separate
 `signer_email_verified` event may never arrive. Use `signer_signed_document` to track completion.
 
 ## Official operation matrix
@@ -1026,7 +1034,7 @@ intended application policy; it does not update an existing signer.
 | **PUT** `/documents/{documentId}/assignments/{assignmentId}/reject` | `assignments.decline(documentId, assignmentId, signerAccessCode, reason)` | Assignment decline | `void` | 200, 400, 401, 403, 404, 409, 410, 500 |
 | **PUT** `/signers/documents/sign-multiple` | `signerSelf.signMultiple(signerAccessCode, documentIds[, scrolledToEnd])` | Multi-sign | `void` | 200, 400, 401, 403, 404, 409, 410, 500 |
 | **PUT** `/signers/documents/decline-multiple` | `signerSelf.declineMultiple(signerAccessCode, documentIds, reason)` | Multi-decline | `void` | 200, 400, 401, 403, 404, 409, 410, 500 |
-| **POST** `/verify` | `signerSelf.verifyEmail(code, signerAccessCode)` / `verifyWhatsapp(...)` | Signer verification | `VerifyEmailResponse` or null for `data: []` | 200, 400, 401, 410, 429, 500 |
+| **POST** `/verify` | `signerSelf.verifyEmail(code, signerAccessCode)` / `verifyWhatsapp(...)` | Signer verification | `VerifyEmailResponse` or null for `data: []` | 200, 400, 401, 409 (contact changed or signer replaced), 410, 429, 500 |
 | **PUT** `/documents/{documentId}/signers/confirm-data` | `signerSelf.confirmSignerData(documentId, signerAccessCode, payload)` | `ConfirmSignerDataPayload` | `Signer` or null for `data: []` | 200, 400, 401, 404, 410, 500 |
 | **PUT** `/signers/accept-terms` | `signerSelf.acceptTerms(signerAccessCode)` | Signer access code | `AcceptTermsResponse` or null | 200, 400, 401, 410, 500 |
 | **PUT** `/signers/stop-reminders` | `signerSelf.stopReminders(signerAccessCode)` | Signer access code; no body | void | 200, 400, 401, 410, 500 |
@@ -1189,9 +1197,10 @@ An account registers one webhook endpoint, or up to three on paid plans. Assinaf
 to independently and has its own failure count. Any 2xx response is successful. A connection error, timeout,
 408, 429, or 5xx response is attempted up to six times, about ten minutes apart; other non-2xx responses are
 final. After ten failed deliveries in a row, the endpoint is paused (`is_held`). The API probes it with its
-oldest missed event after 3, 15, and 60 minutes, then every 6 hours. A successful probe lifts the pause and
-delivers missed events oldest first. Editing the URL, sending `is_active: true`, or a successful manual retry
-also lifts it. The history is retained for seven days and stores the first 2,000 response-body characters;
+oldest missed event after 3, 15, and 60 minutes, then every 6 hours. A successful probe lifts the pause of an
+active endpoint and delivers missed events oldest first. An event still being retried when the pause
+began is not sent if it is older than seven days when the pause lifts. Editing the URL, sending `is_active: true`, or a successful manual retry
+also lifts it. The history is retained for seven days and stores up to 2,000 bytes of the response body;
 `will_retry` says whether another automatic attempt follows.
 
 | Header | Value |
@@ -1232,7 +1241,11 @@ Every body has this shape, parsed as `WebhookEvent`:
   "event": "signer_signed_document",
   "message": null,
   "payload": { "signer_full_name": "Example Signer" },
-  "origin": { "ip": "203.0.113.10", "user-agent": "Example Client" },
+  "origin": {
+    "ip": "203.0.113.10",
+    "user-agent": "Example Client",
+    "location": { "city": "São Paulo", "region_code": "SP", "country": "BR", "timezone": "America/Sao_Paulo" }
+  },
   "created_at": 1787241600,
   "subject": { "type": "Signer", "id": "signer-id" },
   "object": { "type": "Document", "id": "document-id" },
@@ -1241,7 +1254,8 @@ Every body has this shape, parsed as `WebhookEvent`:
 ```
 
 `message` is reserved and currently null; `payload` and `origin` may be null, and a `payload` that records
-nothing can arrive as `[]` (the SDK reads it as null). `created_at`, and the `*_at`
+nothing can arrive as `[]` (the SDK reads it as null). `origin.location` is present when known; the IP address
+and location are personal data, so keep them out of logs. `created_at`, and the `*_at`
 fields inside `subject` and `object`, are Unix seconds. `subject` and `object` are polymorphic and include
 `type` (`User`, `Signer`, `Account`, `Document`, or `Template`) followed by that resource's fields. Document
 objects include expanded assignment/pages. Account objects omit integration dispatch history.
@@ -1358,7 +1372,7 @@ otherwise they use the configured workspace. Null list responses become empty li
 | **PUT** `/accounts/{accountId}/embed-origins/{originId}` | `embed.updateOrigin(id, origin[, accountId])` | `{origin: string}` | `EmbedOrigin` | 200, 400, 401, 403, 404, 500 |
 | **DELETE** `/accounts/{accountId}/embed-origins/{originId}` | `embed.deleteOrigin(id[, accountId])` | — | void | 200, 401, 403, 404, 500 |
 | **POST** `/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions` | `embed.createSession(documentId, assignmentId, signerId)` | — | `EmbedSession` | 200, 400, 401, 403, 404, 409, 429, 500 |
-| **POST** `/embed/sessions/{token}/exchange` | `embed.exchange(token, parentOrigin)` | Optional `{parent_origin: string}` | `EmbedSessionExchange`; hosted embed page only | 200, 409, 410, 500 |
+| **POST** `/embed/sessions/{token}/exchange` | `embed.exchange(token, parentOrigin)` | Optional `{parent_origin: string}` | `EmbedSessionExchange`; hosted embed page only | 200, 400, 409, 410, 500 |
 | **GET** `/accounts/{accountId}/usage` | `accounts.usage([accountId])` | — | `AccountUsage` | 200, 401, 403, 404, 500 |
 | **GET** `/accounts/{accountId}/notification-policy` | `accounts.getNotificationPolicy([accountId])` | — | `NotificationPolicy` | 200, 401, 403, 404, 500 |
 | **PUT** `/accounts/{accountId}/notification-policy` | `accounts.updateNotificationPolicy(policy[, accountId])` | Non-empty partial `NotificationPolicy` | Complete `NotificationPolicy` | 200, 400, 401, 403, 404, 500 |
@@ -1425,14 +1439,14 @@ match any listed status. Workspace tag filters require every listed tag. See [si
 Register at most ten exact origins (`https://host[:port]`, without credentials, query, fragment, wildcard or
 path other than `/`). HTTP is allowed only for `localhost` and `127.0.0.1`. The API normalizes hostname case,
 default ports and trailing slash. Origin management and session minting require an API key or user session and the Embed feature;
-third-party OAuth cannot perform either operation. Embedded verification supports Email or Whatsapp.
+session minting also requires an owner or organizer. Third-party OAuth cannot perform either operation. Embedded verification supports Email or Whatsapp.
 
 Create the assignment/template/envelope signer with `embedded=true`, then mint a session each time the signer
 opens the page. Load its URL in an iframe on a registered origin within five minutes. Do not log the URL,
 store it in browser storage or exchange its token in your integration; the hosted page exchanges it once.
 Even a refused exchange spends the token. An invalid/expired token returns `410 embed_session_invalid`;
 session creation may return `409 already_signed`, `document_not_ready`, `document_unavailable` or
-`embed_origins_missing`, and allows at most 30 sessions per signer per hour. Token requests never carry
+`embed_origins_missing`, and allows at most 30 sessions per hour for each signer of an assignment. Token requests never carry
 workspace credentials, including across redirects. Embedded signers still need the configured identity check.
 
 ### Signer access and certified copies

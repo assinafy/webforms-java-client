@@ -9,16 +9,12 @@ import com.assinafy.sdk.models.DocumentContractAmendment;
 import com.assinafy.sdk.models.DocumentContractInput;
 import com.assinafy.sdk.models.DocumentContractResult;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -26,25 +22,13 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class ContractResourceTest {
+class ContractResourceTest extends MockApiTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private MockWebServer server;
     private ContractResource resource;
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         resource = new ContractResource(new OkHttpClient(), server.url("/").toString(), "acc");
-    }
-
-    @AfterEach
-    void tearDown() throws IOException { server.shutdown(); }
-
-    private MockResponse okJson(Object data) throws Exception {
-        return new MockResponse().setHeader("Content-Type", "application/json")
-                .setBody(MAPPER.writeValueAsString(Map.of("status", 200, "data", data)));
     }
 
     @Test

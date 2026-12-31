@@ -12,11 +12,11 @@ import com.assinafy.sdk.models.WebhookEventTypeInfo;
 import com.assinafy.sdk.models.WebhookSubscription;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -452,24 +452,20 @@ public final class WebhookResource extends BaseResource {
         if (url == null || url.isBlank()) {
             throw new ValidationException("Webhook URL is required");
         }
-        try {
-            URI uri = new URI(url);
-            boolean supportedScheme = "https".equalsIgnoreCase(uri.getScheme())
-                    || (!httpsRequired && "http".equalsIgnoreCase(uri.getScheme()));
-            if (!uri.isAbsolute() || uri.getHost() == null || !supportedScheme) {
-                throw new ValidationException(httpsRequired
-                        ? "Webhook URL must be an absolute HTTPS URL"
-                        : "Webhook URL must be an absolute HTTP or HTTPS URL");
-            }
-        } catch (URISyntaxException e) {
-            throw new ValidationException("Webhook URL must be a valid URI");
+        // HttpUrl accepts what the API stores (underscores in the host, unencoded braces) and java.net.URI refuses.
+        // It also repairs missing slashes and outer spaces, so the raw text, which is what is sent, is checked too.
+        if (HttpUrl.parse(url) == null || !url.equals(url.strip())
+                || !url.toLowerCase(Locale.ROOT).matches(httpsRequired ? "https://[^/\\\\].*" : "https?://[^/\\\\].*")) {
+            throw new ValidationException(httpsRequired
+                    ? "Webhook URL must be an absolute HTTPS URL"
+                    : "Webhook URL must be an absolute HTTP or HTTPS URL");
         }
     }
 
     private static void requireEvents(List<String> events) {
-        if (events == null || events.isEmpty()
-                || events.stream().anyMatch(event -> event == null || event.isBlank())) {
-            throw new ValidationException("At least one webhook event is required");
+        // An empty list is a valid setting: the endpoint stays registered and receives nothing.
+        if (events == null || events.stream().anyMatch(event -> event == null || event.isBlank())) {
+            throw new ValidationException("Webhook events must be a list of event codes");
         }
     }
 

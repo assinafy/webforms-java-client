@@ -67,7 +67,7 @@ public final class WebhookEndpointPayload {
     /**
      * Sets the event types to deliver, as returned by {@code GET /webhooks/event-types}.
      *
-     * @param events one or more event-type codes
+     * @param events event-type codes; an empty list keeps the endpoint registered without deliveries
      * @return this payload
      */
     public WebhookEndpointPayload setEvents(List<String> events) { this.events = events; return this; }

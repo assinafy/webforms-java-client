@@ -949,16 +949,8 @@ public final class DocumentResource extends BaseResource {
         DocumentDetails d = details(documentId);
         if (d == null) return false;
         if ("certificated".equals(d.getStatus())) return true;
-        if (d.getAssignment() != null && d.getAssignment().getSummary() != null) {
-            int total = d.getAssignment().getSummary().getSignerCount();
-            int completed = d.getAssignment().getSummary().getCompletedCount();
-            return total > 0 && total == completed;
-        }
-        if (d.getAssignment() != null && d.getAssignment().getSigners() != null) {
-            List<Signer> signers = d.getAssignment().getSigners();
-            return !signers.isEmpty() && completedSignerCount(signers) == signers.size();
-        }
-        return false;
+        SigningProgress progress = progress(d);
+        return progress.getTotal() > 0 && progress.getSigned() == progress.getTotal();
     }
 
     /**
@@ -969,7 +961,10 @@ public final class DocumentResource extends BaseResource {
      * @return immutable signing progress
      */
     public SigningProgress getSigningProgress(String documentId) {
-        DocumentDetails d = details(documentId);
+        return progress(details(documentId));
+    }
+
+    private static SigningProgress progress(DocumentDetails d) {
         int total = 0;
         int signed = 0;
         if (d != null && d.getAssignment() != null) {
@@ -978,16 +973,13 @@ public final class DocumentResource extends BaseResource {
                 signed = d.getAssignment().getSummary().getCompletedCount();
             } else if (d.getAssignment().getSigners() != null) {
                 total = d.getAssignment().getSigners().size();
-                signed = completedSignerCount(d.getAssignment().getSigners());
+                signed = (int) d.getAssignment().getSigners().stream()
+                        .filter(signer -> Boolean.TRUE.equals(signer.getCompleted())).count();
             }
         }
         int pending = Math.max(total - signed, 0);
         double percentage = total > 0 ? Math.round((double) signed / total * 10_000.0) / 100.0 : 0;
         return new SigningProgress(signed, total, percentage, pending);
-    }
-
-    private static int completedSignerCount(List<Signer> signers) {
-        return (int) signers.stream().filter(signer -> Boolean.TRUE.equals(signer.getCompleted())).count();
     }
 
     private static Map<String, Object> templateBody(List<?> signers, CreateDocumentFromTemplateOptions options) {

@@ -2,40 +2,23 @@ package com.assinafy.sdk.resources;
 
 import com.assinafy.sdk.exceptions.ValidationException;
 import com.assinafy.sdk.models.NotificationPreferences;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.OkHttpClient;
-import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class UserResourceTest {
+class UserResourceTest extends MockApiTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private MockWebServer server;
     private UserResource resource;
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         resource = new UserResource(new OkHttpClient(), server.url("/").toString());
-    }
-
-    @AfterEach
-    void tearDown() throws IOException { server.shutdown(); }
-
-    private MockResponse okJson(Object data) throws Exception {
-        return new MockResponse().setHeader("Content-Type", "application/json")
-                .setBody(MAPPER.writeValueAsString(Map.of("status", 200, "data", data)));
     }
 
     @Test
@@ -71,7 +54,10 @@ class UserResourceTest {
                 "user", Map.of("id", "u1", "email", "bill@example.com"),
                 "accounts", List.of(Map.of("id", "a1")))));
 
-        assertThat(resource.getSelf().getEmail()).isEqualTo("bill@example.com");
+        var self = resource.getSelf();
+
+        assertThat(self.getEmail()).isEqualTo("bill@example.com");
+        assertThat(self.getAccounts()).singleElement().extracting(account -> account.getId()).isEqualTo("a1");
     }
 
     @Test

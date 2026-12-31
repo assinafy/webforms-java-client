@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [2.21.0] - 2026-12-31
+
+### Added
+- `users.getSelf()` returns the user's workspaces in `User.getAccounts()`.
+
+### Fixed
+- Webhook endpoints and subscriptions accept an empty event list, which keeps the registration and stops its
+  deliveries.
+- Webhook URLs with underscores in the host or unencoded characters in the path or query are accepted when
+  creating, updating, finding and deleting endpoints.
+
+### Changed
+- The API reference covers the limits on tag names, embed sessions, OAuth connections and stored webhook
+  responses, the role that can create embed sessions, and assignment items whose signer was deleted.
+
 ## [2.20.0] - 2026-12-29
 
 ### Added

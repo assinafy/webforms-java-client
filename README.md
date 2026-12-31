@@ -15,12 +15,12 @@ O SDK exige Java 25+, Maven 3.9.16–3.x quando usado com Maven e TLS 1.2+.
 <dependency>
     <groupId>com.assinafy</groupId>
     <artifactId>webforms-java-client-sdk</artifactId>
-    <version>2.20.0</version>
+    <version>2.21.0</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'com.assinafy:webforms-java-client-sdk:2.20.0'
+implementation 'com.assinafy:webforms-java-client-sdk:2.21.0'
 ```
 
 Se a versão não estiver no Maven Central, use o [GitHub Packages](docs/INSTALLATION.md#github-packages).

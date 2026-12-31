@@ -11,18 +11,14 @@ import com.assinafy.sdk.models.SendTokenResult;
 import com.assinafy.sdk.models.TemplateSigner;
 import com.assinafy.sdk.models.TemplateEditorField;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import org.assertj.core.api.InstanceOfAssertFactories;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,27 +28,13 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class DocumentResourceTest {
+class DocumentResourceTest extends MockApiTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private MockWebServer server;
     private DocumentResource resource;
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         resource = new DocumentResource(new OkHttpClient(), server.url("/").toString(), "acc");
-    }
-
-    @AfterEach
-    void tearDown() throws IOException {
-        server.shutdown();
-    }
-
-    private MockResponse okJson(Object data) throws Exception {
-        String body = MAPPER.writeValueAsString(Map.of("status", 200, "data", data));
-        return new MockResponse().setBody(body).setHeader("Content-Type", "application/json");
     }
 
     /** A {@code "data": null} envelope must not become an NPE inside the derived-status helpers. */

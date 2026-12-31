@@ -77,18 +77,18 @@ public final class CreateSignerPayload {
     }
 
     /**
-     * Returns the optional CPF serialized as {@code government_id}.
+     * Returns the optional CPF or CNPJ serialized as {@code government_id}.
      *
-     * @return the optional CPF serialized as {@code government_id}
+     * @return the optional CPF or CNPJ serialized as {@code government_id}
      */
     public String getGovernmentId() {
         return governmentId;
     }
 
     /**
-     * Sets the signer's CPF, serialized as {@code government_id}.
+     * Sets the signer's CPF or CNPJ, serialized as {@code government_id}.
      *
-     * @param governmentId signer CPF
+     * @param governmentId signer CPF or CNPJ
      * @return this payload
      */
     public CreateSignerPayload setGovernmentId(String governmentId) {

@@ -7,18 +7,14 @@ import com.assinafy.sdk.models.OAuthAuthorizationRequest;
 import com.assinafy.sdk.models.OAuthProtectedResource;
 import com.assinafy.sdk.models.OAuthTokens;
 import com.assinafy.sdk.models.OAuthUserInfo;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import okhttp3.mockwebserver.SocketPolicy;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -31,25 +27,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 
-class OAuthResourceTest {
+class OAuthResourceTest extends MockApiTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String REDIRECT_URI = "https://myapp.example/oauth/callback";
     private static final String VERIFIER = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
 
-    private MockWebServer server;
     private OAuthResource resource;
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         resource = new OAuthResource(new OkHttpClient(), server.url("/").toString());
-    }
-
-    @AfterEach
-    void tearDown() throws IOException {
-        server.shutdown();
     }
 
     private static MockResponse json(int code, Object body) throws Exception {

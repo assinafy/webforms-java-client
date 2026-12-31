@@ -198,6 +198,7 @@ List<DocumentStatsRow> daily = client.accounts.stats(
     Map.of("granularity", "daily", "month", "2026-08"));
 
 User me = client.users.getSelf();                                              // GET /users/self
+List<WorkspaceAccount> workspaces = me.getAccounts();                          // data.accounts
 NotificationPreferences current = client.users.getNotificationPreferences();
 NotificationPreferences updated = client.users.updateNotificationPreferences(
     new NotificationPreferences().setDocumentCompleted(true).setSignerDeclined(true)
@@ -2011,7 +2012,8 @@ EmbedSession iframe = client.embed.createSession("doc-d", embeddedAssignment.get
 //                 "expires_at":"2026-11-11T12:05:00Z"}
 ```
 
-Load `iframe.url()` once in the registered parent origin within five minutes. Mint a fresh session on reopening.
+The credential must belong to an owner or organizer of the workspace; other members get 403. Load
+`iframe.url()` once in the registered parent origin within five minutes. Mint a fresh session on reopening.
 Keep the URL out of logs and browser storage. In the browser, pass the URL to the
 `@assinafy/embed-sdk` npm package, which mounts the iframe, checks message origins and emits these events:
 

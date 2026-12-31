@@ -12,43 +12,25 @@ import com.assinafy.sdk.models.PaginatedResult;
 import com.assinafy.sdk.models.ResendCostEstimate;
 import com.assinafy.sdk.models.ResendResult;
 import com.assinafy.sdk.models.SignerRef;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class AssignmentResourceTest {
+class AssignmentResourceTest extends MockApiTest {
 
-    private MockWebServer server;
     private AssignmentResource resource;
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         resource = new AssignmentResource(new OkHttpClient(), server.url("/").toString(), "acc");
-    }
-
-    @AfterEach
-    void tearDown() throws IOException {
-        server.shutdown();
-    }
-
-    private MockResponse okJson(Object data) throws Exception {
-        String body = MAPPER.writeValueAsString(Map.of("status", 200, "data", data));
-        return new MockResponse().setBody(body).setHeader("Content-Type", "application/json");
     }
 
     @Test

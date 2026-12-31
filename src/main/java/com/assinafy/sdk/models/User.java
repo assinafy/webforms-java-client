@@ -3,6 +3,8 @@ package com.assinafy.sdk.models;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.util.List;
+
 /** Authenticated user profile returned by user and authentication endpoints. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public final class User {
@@ -195,4 +197,19 @@ public final class User {
      * @param toBeDeletedAt wire {@code to_be_deleted_at} timestamp
      */
     public void setToBeDeletedAt(String toBeDeletedAt) { this.toBeDeletedAt = toBeDeletedAt; }
+
+    private List<WorkspaceAccount> accounts;
+
+    /**
+     * Returns the workspaces the user belongs to.
+     *
+     * @return workspaces from {@code GET /users/self}, or {@code null} when the response carried none
+     */
+    public List<WorkspaceAccount> getAccounts() { return accounts; }
+    /**
+     * Sets the workspaces the user belongs to.
+     *
+     * @param accounts user's workspaces
+     */
+    public void setAccounts(List<WorkspaceAccount> accounts) { this.accounts = accounts; }
 }

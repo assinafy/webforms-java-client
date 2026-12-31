@@ -5,48 +5,25 @@ import com.assinafy.sdk.models.CreateSignerPayload;
 import com.assinafy.sdk.models.PaginatedResult;
 import com.assinafy.sdk.models.Signer;
 import com.assinafy.sdk.models.UpdateSignerPayload;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import okhttp3.OkHttpClient;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class SignerResourceTest {
+class SignerResourceTest extends MockApiTest {
 
-    private MockWebServer server;
     private SignerResource resource;
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         resource = new SignerResource(new OkHttpClient(), server.url("/").toString(), "test-account");
-    }
-
-    @AfterEach
-    void tearDown() throws IOException {
-        server.shutdown();
-    }
-
-    private MockResponse okJson(Object data) throws Exception {
-        String body = MAPPER.writeValueAsString(Map.of("status", 200, "data", data));
-        return new MockResponse().setBody(body).setHeader("Content-Type", "application/json");
-    }
-
-    private MockResponse okList(List<?> data) throws Exception {
-        String body = MAPPER.writeValueAsString(Map.of("status", 200, "data", data));
-        return new MockResponse().setBody(body).setHeader("Content-Type", "application/json");
     }
 
     @Test
@@ -111,7 +88,7 @@ class SignerResourceTest {
 
     @Test
     void list_passesSearchViaQueryParams() throws Exception {
-        server.enqueue(okList(List.of()));
+        server.enqueue(okJson(List.of()));
 
         resource.list(Map.of("search", "john@example.com", "per_page", "20"));
 
@@ -142,7 +119,7 @@ class SignerResourceTest {
 
     @Test
     void findByEmail_returnsNullWhenNoMatch() throws Exception {
-        server.enqueue(okList(List.of()));
+        server.enqueue(okJson(List.of()));
 
         Signer result = resource.findByEmail("nobody@example.com");
         assertThat(result).isNull();
@@ -150,7 +127,7 @@ class SignerResourceTest {
 
     @Test
     void findByEmail_returnsMatchingSigner() throws Exception {
-        server.enqueue(okList(List.of(
+        server.enqueue(okJson(List.of(
                 Map.of("id", "1", "full_name", "John", "email", "JOHN@EXAMPLE.COM")
         )));
 
@@ -161,11 +138,11 @@ class SignerResourceTest {
 
     @Test
     void findByEmailSearchesEveryReportedPage() throws Exception {
-        server.enqueue(okList(List.of(
+        server.enqueue(okJson(List.of(
                         Map.of("id", "1", "full_name", "Other", "email", "other@example.com")))
                 .setHeader("x-pagination-current-page", "1")
                 .setHeader("x-pagination-page-count", "2"));
-        server.enqueue(okList(List.of(
+        server.enqueue(okJson(List.of(
                         Map.of("id", "2", "full_name", "John", "email", "JOHN@EXAMPLE.COM")))
                 .setHeader("x-pagination-current-page", "2")
                 .setHeader("x-pagination-page-count", "2"));
@@ -179,7 +156,7 @@ class SignerResourceTest {
 
     @Test
     void findOrCreate_reusesExistingSignerByEmail() throws Exception {
-        server.enqueue(okList(List.of(
+        server.enqueue(okJson(List.of(
                 Map.of("id", "existing", "full_name", "John", "email", "john@example.com")
         )));
 
@@ -192,11 +169,11 @@ class SignerResourceTest {
     @Test
     void findOrCreate_recoversFromDuplicate400ByReturningExisting() throws Exception {
         // A duplicate response can race with the pre-check; the recovery lookup returns the exact match.
-        server.enqueue(okList(List.of()));
+        server.enqueue(okJson(List.of()));
         server.enqueue(new MockResponse().setResponseCode(400)
                 .setBody("{\"status\":400,\"data\":null,\"message\":\"Um signatário com este e-mail já existe.\"}")
                 .setHeader("Content-Type", "application/json"));
-        server.enqueue(okList(List.of(
+        server.enqueue(okJson(List.of(
                 Map.of("id", "existing", "full_name", "John", "email", "john@example.com"))));
 
         Signer result = resource.findOrCreate(new CreateSignerPayload("John", "john@example.com"));
@@ -208,11 +185,11 @@ class SignerResourceTest {
     @Test
     void findOrCreate_rethrowsNonDuplicate400() throws Exception {
         // When the recovery lookup finds no exact match, the original error must surface.
-        server.enqueue(okList(List.of()));
+        server.enqueue(okJson(List.of()));
         server.enqueue(new MockResponse().setResponseCode(400)
                 .setBody("{\"status\":400,\"data\":null,\"message\":\"Email inválido.\"}")
                 .setHeader("Content-Type", "application/json"));
-        server.enqueue(okList(List.of()));
+        server.enqueue(okJson(List.of()));
 
         assertThatThrownBy(() -> resource.findOrCreate(new CreateSignerPayload("John", "john@example.com")))
                 .isInstanceOf(com.assinafy.sdk.exceptions.ApiException.class)
@@ -221,7 +198,7 @@ class SignerResourceTest {
 
     @Test
     void findOrCreatePreservesDuplicateWhenRecoveryLookupFails() throws Exception {
-        server.enqueue(okList(List.of()));
+        server.enqueue(okJson(List.of()));
         server.enqueue(new MockResponse().setResponseCode(409)
                 .setBody("{\"status\":409,\"message\":\"Duplicate signer\"}")
                 .setHeader("Content-Type", "application/json"));

@@ -8,16 +8,12 @@ import com.assinafy.sdk.models.WebhookDispatch;
 import com.assinafy.sdk.models.WebhookEndpoint;
 import com.assinafy.sdk.models.WebhookEndpointPayload;
 import com.assinafy.sdk.models.WebhookSubscription;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,32 +21,18 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class WebhookResourceTest {
+class WebhookResourceTest extends MockApiTest {
 
-    private MockWebServer server;
     private WebhookResource resource;
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         resource = new WebhookResource(new OkHttpClient(), server.url("/").toString(), "acc");
-    }
-
-    @AfterEach
-    void tearDown() throws IOException {
-        server.shutdown();
-    }
-
-    private MockResponse okJson(Object data) throws Exception {
-        String body = MAPPER.writeValueAsString(Map.of("status", 200, "data", data));
-        return new MockResponse().setBody(body).setHeader("Content-Type", "application/json");
     }
 
     @Test
     void deleteEndpointByUrlPreservesTheExactUrlAndAccountOverride() throws Exception {
-        String url = "http://example.invalid/hook?tenant=a&token=b+c%20d";
+        String url = "http://my_host.example.invalid/hook?tenant=a&token=b+c%20d&key={k}";
         for (String account : new String[]{null, "other"}) {
             server.enqueue(okJson(List.of()));
             resource.deleteEndpointByUrl(url, account);
@@ -60,7 +42,9 @@ class WebhookResourceTest {
                     .isEqualTo("/accounts/" + (account == null ? "acc" : account) + "/webhooks/endpoints");
             assertThat(req.getRequestUrl().queryParameter("url")).isEqualTo(url);
         }
-        for (String invalid : new String[]{null, "", "relative", "ftp://example.invalid/hook"}) {
+        for (String invalid : new String[]{null, "", "relative", "ftp://example.invalid/hook",
+                "https:example.com", "https:/example.com", "https:\\\\example.com", "https:///example.com",
+                " https://example.com/h "}) {
             assertThatThrownBy(() -> resource.deleteEndpointByUrl(invalid)).isInstanceOf(ValidationException.class);
         }
         assertThat(server.getRequestCount()).isEqualTo(2);
@@ -388,13 +372,44 @@ class WebhookResourceTest {
     }
 
     @Test
+    void register_sendsAnEmptyEventListToStopDeliveries() throws Exception {
+        server.enqueue(okJson(Map.of("events", List.of())));
+
+        resource.register(new RegisterWebhookPayload("https://example.com/webhook", "ops@example.com")
+                .setEvents(List.of()));
+
+        assertThat(server.takeRequest().getBody().readUtf8()).contains("\"events\":[]");
+    }
+
+    @Test
+    void updateEndpoint_sendsAnEmptyEventListToStopDeliveries() throws Exception {
+        server.enqueue(okJson(Map.of("id", "ep1", "events", List.of())));
+
+        assertThat(resource.updateEndpoint("ep1", new WebhookEndpointPayload().setEvents(List.of())).events())
+                .isEmpty();
+
+        assertThat(server.takeRequest().getBody().readUtf8()).isEqualTo("{\"events\":[]}");
+    }
+
+    @Test
+    void createEndpoint_sendsUrlsWithUnderscoreHostsAndUnencodedBracesUnchanged() throws Exception {
+        String url = "https://hooks.my_company.example/assinafy?key={k}";
+        server.enqueue(okJson(Map.of("id", "ep1", "url", url)));
+
+        resource.createEndpoint(new WebhookEndpointPayload().setUrl(url).setEmail("ops@example.com")
+                .setEvents(List.of("document_ready")));
+
+        assertThat(MAPPER.readTree(server.takeRequest().getBody().readUtf8()).path("url").asText()).isEqualTo(url);
+    }
+
+    @Test
     void updateEndpoint_rejectsEmptyOrInvalidChangesBeforeRequest() {
         assertThatThrownBy(() -> resource.updateEndpoint("ep1", new WebhookEndpointPayload()))
                 .isInstanceOf(ValidationException.class).hasMessageContaining("attribute");
         assertThatThrownBy(() -> resource.updateEndpoint("ep1",
                 new WebhookEndpointPayload().setUrl("http://example.com")))
                 .isInstanceOf(ValidationException.class).hasMessageContaining("HTTPS");
-        assertThatThrownBy(() -> resource.updateEndpoint("ep1", new WebhookEndpointPayload().setEvents(List.of())))
+        assertThatThrownBy(() -> resource.updateEndpoint("ep1", new WebhookEndpointPayload().setEvents(List.of(" "))))
                 .isInstanceOf(ValidationException.class).hasMessageContaining("event");
         assertThatThrownBy(() -> resource.updateEndpoint("../x", new WebhookEndpointPayload().setName("n")))
                 .isInstanceOf(ValidationException.class);

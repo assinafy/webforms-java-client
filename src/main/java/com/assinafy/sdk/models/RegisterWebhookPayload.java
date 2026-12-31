@@ -47,9 +47,9 @@ public final class RegisterWebhookPayload {
      */
     public List<String> getEvents() { return events; }
     /**
-     * Sets one or more codes returned by {@code GET /webhooks/event-types}.
+     * Sets the event types to deliver, as returned by {@code GET /webhooks/event-types}.
      *
-     * @param events one or more codes returned by {@code GET /webhooks/event-types}
+     * @param events event-type codes; an empty list keeps the subscription registered without deliveries
      * @return this payload
      */
     public RegisterWebhookPayload setEvents(List<String> events) { this.events = events; return this; }

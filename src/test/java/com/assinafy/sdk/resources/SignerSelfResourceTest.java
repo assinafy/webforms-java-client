@@ -3,46 +3,28 @@ package com.assinafy.sdk.resources;
 import com.assinafy.sdk.exceptions.ApiException;
 import com.assinafy.sdk.exceptions.ValidationException;
 import com.assinafy.sdk.models.ConfirmSignerDataPayload;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class SignerSelfResourceTest {
+class SignerSelfResourceTest extends MockApiTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final byte[] PNG = new byte[]{
             (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
     };
-    private MockWebServer server;
     private SignerSelfResource resource;
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         resource = new SignerSelfResource(new OkHttpClient(), server.url("/").toString());
-    }
-
-    @AfterEach
-    void tearDown() throws IOException {
-        server.shutdown();
-    }
-
-    private MockResponse okJson(Object data) throws Exception {
-        String body = MAPPER.writeValueAsString(Map.of("status", 200, "data", data));
-        return new MockResponse().setBody(body).setHeader("Content-Type", "application/json");
     }
 
     @Test

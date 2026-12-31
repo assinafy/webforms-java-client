@@ -9,16 +9,11 @@ import com.assinafy.sdk.models.CreateEnvelopePayload;
 import com.assinafy.sdk.models.EnvelopeDocumentPayload;
 import com.assinafy.sdk.models.OAuthAuthorizationRequest;
 import com.assinafy.sdk.models.SignerRef;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -26,25 +21,14 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class ScheduledOperationsTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
-    private MockWebServer server;
+class ScheduledOperationsTest extends MockApiTest {
+
     private AssinafyClient client;
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         client = new AssinafyClient(new AssinafyClientOptions().setBaseUrl(server.url("/v1").toString())
                 .setApiKey("test-key").setAccountId("acc").setTimeoutMs(1000));
-    }
-
-    @AfterEach
-    void tearDown() throws IOException { server.shutdown(); }
-
-    private void ok(String data) {
-        server.enqueue(new MockResponse().setHeader("Content-Type", "application/json")
-                .setBody("{\"status\":200,\"data\":" + data + "}"));
     }
 
     private RecordedRequest request(String method, String path) throws InterruptedException {
@@ -53,10 +37,6 @@ class ScheduledOperationsTest {
         assertThat(request.getPath()).isEqualTo("/v1" + path);
         assertThat(request.getHeader("X-Api-Key")).isEqualTo("test-key");
         return request;
-    }
-
-    private JsonNode body(RecordedRequest request) throws IOException {
-        return JSON.readTree(request.getBody().readUtf8());
     }
 
     @Test
@@ -73,7 +53,7 @@ class ScheduledOperationsTest {
                 .setExpiresAt("2027-01-02T12:00:00Z").setCopyReceivers(List.of("copy")).setReminder("daily")
                 .setRequireScrollToEnd(true).setRequireSignatureImage(true),
                 "2027-01-01T09:00:00-03:00");
-        assertThat(body(request("POST", "/documents/doc/scheduled-sends"))).isEqualTo(JSON.readTree("""
+        assertThat(body(request("POST", "/documents/doc/scheduled-sends"))).isEqualTo(MAPPER.readTree("""
                 {"method":"virtual","signers":[{"id":"signer","sign_as":"Witness","step":2,"embedded":true}],
                  "max_total_credits":0.45,"message":"Please sign","expires_at":"2027-01-02T12:00:00Z",
                  "copy_receiver_ids":["copy"],"reminder":"daily","require_scroll_to_end":true,
@@ -99,12 +79,12 @@ class ScheduledOperationsTest {
                 .isEqualTo("envelope");
         RecordedRequest sent = request("POST", "/accounts/other/scheduled-sends");
         assertThat(sent.getHeader("Idempotency-Key")).isNull();
-        assertThat(body(sent)).isEqualTo(JSON.readTree("""
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree("""
                 {"name":"Agreement","message":"Please sign","reminder":"weekly","signers":[{"id":"signer"}],
                  "documents":[{"id":"doc","signer_ids":["signer"]}],"max_total_credits":1,
                  "require_signature_image":false,"send_at":"2027-01-01T12:00:00Z"}
                 """));
-        assertThat(JSON.valueToTree(payload).has("send_at")).isFalse();
+        assertThat(MAPPER.valueToTree(payload).has("send_at")).isFalse();
     }
 
     @Test
@@ -133,11 +113,11 @@ class ScheduledOperationsTest {
         ok("{}");
         client.assignments.create("doc", payload);
         assertThat(body(request("POST", "/documents/doc/assignments")).path("signers").get(0))
-                .isEqualTo(JSON.readTree("{\"id\":\"signer\",\"step\":2,\"sign_as\":\"Witness\"}"));
+                .isEqualTo(MAPPER.readTree("{\"id\":\"signer\",\"step\":2,\"sign_as\":\"Witness\"}"));
         ok("{}");
         client.assignments.estimateCost("doc", payload);
         assertThat(body(request("POST", "/documents/doc/assignments/estimate-cost")).path("signers").get(0))
-                .isEqualTo(JSON.readTree("{\"id\":\"signer\",\"step\":2,\"sign_as\":\"Witness\"}"));
+                .isEqualTo(MAPPER.readTree("{\"id\":\"signer\",\"step\":2,\"sign_as\":\"Witness\"}"));
         ok("[{\"signer_id\":\"signer\",\"sign_as\":\"Witness\"}]");
         assertThat(client.assignments.signerCapacities("doc").getFirst().signAs()).isEqualTo("Witness");
         request("GET", "/documents/doc/signer-capacities");
@@ -151,7 +131,7 @@ class ScheduledOperationsTest {
         assertThat(client.documents.setWatchers("doc", List.of("watcher")).getFirst().getId())
                 .isEqualTo("watcher");
         assertThat(body(request("PUT", "/documents/doc/watchers")))
-                .isEqualTo(JSON.readTree("{\"watcher_ids\":[\"watcher\"]}"));
+                .isEqualTo(MAPPER.readTree("{\"watcher_ids\":[\"watcher\"]}"));
         ok("null");
         assertThat(client.documents.listWatchers("doc")).isEmpty();
         request("GET", "/documents/doc/watchers");

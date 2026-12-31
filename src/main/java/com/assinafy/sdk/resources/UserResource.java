@@ -5,6 +5,7 @@ import com.assinafy.sdk.exceptions.ValidationException;
 import com.assinafy.sdk.models.DocumentStatsRow;
 import com.assinafy.sdk.models.NotificationPreferences;
 import com.assinafy.sdk.models.User;
+import com.assinafy.sdk.models.WorkspaceAccount;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import okhttp3.OkHttpClient;
@@ -26,8 +27,8 @@ public final class UserResource extends BaseResource {
     }
 
     /**
-     * {@code GET /users/self} — return the authenticated user's full profile. Accepts a direct-user payload
-     * and the supported {@code {user, accounts}} envelope.
+     * {@code GET /users/self} — return the authenticated user's full profile and their workspaces. Accepts
+     * the {@code {user, accounts}} payload and a direct-user payload.
      *
      * @return authenticated user, or {@code null} for an empty response
      */
@@ -35,7 +36,12 @@ public final class UserResource extends BaseResource {
         JsonNode data = httpGet("/users/self", JsonNode.class);
         if (data == null || data.isNull()) return null;
         JsonNode user = data.has("user") ? data.get("user") : data;
-        return user == null || user.isNull() ? null : MAPPER.convertValue(user, User.class);
+        if (user == null || user.isNull()) return null;
+        User self = MAPPER.convertValue(user, User.class);
+        if (user != data) {
+            self.setAccounts(MAPPER.convertValue(data.get("accounts"), new TypeReference<List<WorkspaceAccount>>() {}));
+        }
+        return self;
     }
 
     /**

@@ -26,12 +26,9 @@ import com.assinafy.sdk.models.TemplateSigner;
 import com.assinafy.sdk.models.UpdateEnvelopePayload;
 import com.assinafy.sdk.models.UpdateSignerPayload;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,25 +43,14 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class ExtendedOperationsTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
-    private MockWebServer server;
+class ExtendedOperationsTest extends MockApiTest {
+
     private AssinafyClient client;
 
     @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
+    void setUp() {
         client = new AssinafyClient(new AssinafyClientOptions().setBaseUrl(server.url("/v1").toString())
                 .setApiKey("test-key").setToken("test-bearer").setAccountId("acc").setTimeoutMs(1000));
-    }
-
-    @AfterEach
-    void tearDown() throws IOException { server.shutdown(); }
-
-    private void ok(String data) {
-        server.enqueue(new MockResponse().setHeader("Content-Type", "application/json")
-                .setBody("{\"status\":200,\"data\":" + data + "}"));
     }
 
     private RecordedRequest request(String method, String path) throws InterruptedException {
@@ -72,10 +58,6 @@ class ExtendedOperationsTest {
         assertThat(request.getMethod()).isEqualTo(method);
         assertThat(request.getPath()).isEqualTo("/v1" + path);
         return request;
-    }
-
-    private JsonNode body(RecordedRequest request) throws IOException {
-        return JSON.readTree(request.getBody().readUtf8());
     }
 
     private EnvelopeDocumentPayload document() {
@@ -103,7 +85,7 @@ class ExtendedOperationsTest {
         RecordedRequest sent = request("POST", "/accounts/other/envelopes");
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("creation-1");
         assertThat(sent.getHeader("X-Api-Key")).isEqualTo("test-key");
-        assertThat(body(sent)).isEqualTo(JSON.readTree("""
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree("""
                 {"name":"Agreement","max_total_credits":1.25,"reminder":"weekly","require_signature_image":true,
                  "signers":[{"id":"signer","verification_method":"Email","notification_methods":["Email"],
                              "embedded":true,"sign_as":"Witness"}],"documents":[{"id":"doc","signer_ids":["signer"]}]}
@@ -132,7 +114,7 @@ class ExtendedOperationsTest {
         ok("{\"id\":\"env\",\"message\":null}");
         client.envelopes.update("env", new UpdateEnvelopePayload().setMessage(null));
         assertThat(body(request("PATCH", "/accounts/acc/envelopes/env")))
-                .isEqualTo(JSON.readTree("{\"message\":null}"));
+                .isEqualTo(MAPPER.readTree("{\"message\":null}"));
         ok("[]");
         client.envelopes.delete("env");
         request("DELETE", "/accounts/acc/envelopes/env");
@@ -156,7 +138,7 @@ class ExtendedOperationsTest {
         ok("{\"id\":\"env\"}");
         client.envelopes.addDocument("env", document().setMaxTotalCredits(new BigDecimal("2.5")));
         assertThat(body(request("POST", "/accounts/acc/envelopes/env/documents")))
-                .isEqualTo(JSON.readTree("{\"id\":\"doc\",\"signer_ids\":[\"signer\"],\"max_total_credits\":2.5}"));
+                .isEqualTo(MAPPER.readTree("{\"id\":\"doc\",\"signer_ids\":[\"signer\"],\"max_total_credits\":2.5}"));
         ok("{\"id\":\"env\"}");
         assertThat(client.envelopes.removeDocument("env", "doc").id()).isEqualTo("env");
         request("DELETE", "/accounts/acc/envelopes/env/documents/doc");
@@ -206,7 +188,7 @@ class ExtendedOperationsTest {
         ok("{\"id\":\"origin\",\"origin\":\"https://example.com\"}");
         client.embed.addOrigin("https://example.com");
         assertThat(body(request("POST", "/accounts/acc/embed-origins")))
-                .isEqualTo(JSON.readTree("{\"origin\":\"https://example.com\"}"));
+                .isEqualTo(MAPPER.readTree("{\"origin\":\"https://example.com\"}"));
         ok("{\"id\":\"origin\"}");
         client.embed.updateOrigin("origin", "http://localhost:3000");
         assertThat(body(request("PUT", "/accounts/acc/embed-origins/origin")).path("origin").asText())
@@ -229,7 +211,7 @@ class ExtendedOperationsTest {
         assertThat(result.toString()).doesNotContain("secret-code");
         var exchange = request("POST", "/embed/sessions/" + "d".repeat(64) + "/exchange");
         assertNoWorkspaceAuth(exchange);
-        assertThat(body(exchange)).isEqualTo(JSON.readTree("{\"parent_origin\":\"https://example.com\"}"));
+        assertThat(body(exchange)).isEqualTo(MAPPER.readTree("{\"parent_origin\":\"https://example.com\"}"));
         server.enqueue(new MockResponse().setHeader("Content-Type", "application/pdf").setBody("pdf"));
         client.signerSelf.downloadCertifiedCopy("download-token", true);
         assertNoWorkspaceAuth(request("GET", "/signers/downloads/download-token/pades"));
@@ -270,7 +252,7 @@ class ExtendedOperationsTest {
         ok("{\"editable\":true,\"owners_receive_all\":true,\"events\":{\"SignerViewed\":false}}");
         client.accounts.updateNotificationPolicy(policy.setOwnersReceiveAll(true));
         assertThat(body(request("PUT", "/accounts/acc/notification-policy")))
-                .isEqualTo(JSON.readTree("{\"owners_receive_all\":true,\"events\":{\"SignerViewed\":false}}"));
+                .isEqualTo(MAPPER.readTree("{\"owners_receive_all\":true,\"events\":{\"SignerViewed\":false}}"));
         assertThatThrownBy(() -> client.accounts.updateNotificationPolicy(new NotificationPolicy().setEditable(true)))
                 .isInstanceOf(ValidationException.class);
     }
@@ -283,7 +265,7 @@ class ExtendedOperationsTest {
         ok("{\"SignerViewed\":false,\"DocumentCompleted\":true}");
         client.users.updatePushPreferences(new PushPreferences().setSignerViewed(false));
         assertThat(body(request("PUT", "/users/self/push-preferences")))
-                .isEqualTo(JSON.readTree("{\"SignerViewed\":false}"));
+                .isEqualTo(MAPPER.readTree("{\"SignerViewed\":false}"));
         assertThatThrownBy(() -> client.users.updatePushPreferences(new PushPreferences()))
                 .isInstanceOf(ValidationException.class);
     }
@@ -295,7 +277,7 @@ class ExtendedOperationsTest {
         assertThat(rotation.previousSecretExpiresAt()).isEqualTo("2026-11-12T12:00:00Z");
         assertThat(rotation.toString()).doesNotContain("whsec_test-secret");
         assertThat(body(request("POST", "/accounts/acc/webhooks/endpoints/endpoint/secret/rotate")))
-                .isEqualTo(JSON.readTree("{\"keep_previous\":true}"));
+                .isEqualTo(MAPPER.readTree("{\"keep_previous\":true}"));
         ok("{\"id\":\"dispatch\",\"duration_ms\":123,\"event\":\"webhook_test\"}");
         assertThat(client.webhooks.testEndpoint("endpoint").getDurationMs()).isEqualTo(123L);
         request("POST", "/accounts/acc/webhooks/endpoints/endpoint/test");
@@ -306,7 +288,7 @@ class ExtendedOperationsTest {
         ok("[]");
         assertThat(client.signerSelf.verifyEmail("123456", "code")).isNull();
         assertThat(body(request("POST", "/verify?signer-access-code=code")))
-                .isEqualTo(JSON.readTree("{\"verification-code\":\"123456\"}"));
+                .isEqualTo(MAPPER.readTree("{\"verification-code\":\"123456\"}"));
         ok("[]");
         assertThat(client.signerSelf.verifyWhatsapp("654321", "code")).isNull();
         assertNoWorkspaceAuth(request("POST", "/verify?signer-access-code=code"));
@@ -314,7 +296,7 @@ class ExtendedOperationsTest {
         assertThat(client.signerSelf.confirmSignerData("doc", "code", new ConfirmSignerDataPayload()
                 .setWhatsappPhoneNumber("+5548999990000").setHasAcceptedTerms(true))).isNull();
         assertThat(body(request("PUT", "/documents/doc/signers/confirm-data?signer-access-code=code")))
-                .isEqualTo(JSON.readTree("{\"whatsapp_phone_number\":\"+5548999990000\",\"has_accepted_terms\":true}"));
+                .isEqualTo(MAPPER.readTree("{\"whatsapp_phone_number\":\"+5548999990000\",\"has_accepted_terms\":true}"));
         ok("[123]");
         assertThatThrownBy(() -> client.signerSelf.verifyEmail("123456", "code"))
                 .isInstanceOf(NetworkException.class);
@@ -324,7 +306,7 @@ class ExtendedOperationsTest {
     void pricesAndSendsTheSameReviewersAndHandoffSettings() throws Exception {
         var payload = new CreateAssignmentPayload().setSignerIds(List.of("s")).setAllowHandoff(true)
                 .setApprovers(List.of(new Approver("a", null), new Approver("b", "Whatsapp")));
-        var expected = JSON.readTree("""
+        var expected = MAPPER.readTree("""
                 {"method":"virtual","signers":[{"id":"s"}],"allow_handoff":true,
                  "approvers":[{"id":"a"},{"id":"b","verification_method":"Whatsapp"}]}
                 """);
@@ -347,7 +329,7 @@ class ExtendedOperationsTest {
         ok("{}");
         client.envelopes.create(envelope().setAllowHandoff(false));
         assertThat(body(request("POST", "/accounts/acc/envelopes"))
-                .required("allow_handoff")).isEqualTo(JSON.readTree("false"));
+                .required("allow_handoff")).isEqualTo(MAPPER.readTree("false"));
     }
 
     @Test
@@ -370,7 +352,7 @@ class ExtendedOperationsTest {
         client.signerSelf.approve("review", true);
         var sent = request("POST", "/signers/approve?signer-access-code=review");
         assertNoWorkspaceAuth(sent);
-        assertThat(body(sent)).isEqualTo(JSON.readTree("{\"scrolled_to_end\":true}"));
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree("{\"scrolled_to_end\":true}"));
     }
 
     @Test
@@ -389,7 +371,7 @@ class ExtendedOperationsTest {
                 new CreateSignerPayload("New Contact", "new@example.com").setGovernmentId("omit"), "Delegate");
         var sent = request("POST", "/signers/handoff?signer-access-code=code");
         assertNoWorkspaceAuth(sent);
-        assertThat(body(sent)).isEqualTo(JSON.readTree("""
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree("""
                 {"document_ids":["b","a"],"full_name":"New Contact","email":"new@example.com","reason":"Delegate"}
                 """));
 
@@ -399,7 +381,7 @@ class ExtendedOperationsTest {
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatusCode()).isEqualTo(409));
         var stale = request("POST", "/signers/handoff?signer-access-code=code");
         assertNoWorkspaceAuth(stale);
-        assertThat(body(stale)).isEqualTo(JSON.readTree("""
+        assertThat(body(stale)).isEqualTo(MAPPER.readTree("""
                 {"document_ids":["b"],"full_name":"Recipient","whatsapp_phone_number":"+5511999990000",
                  "reason":"Delegate"}
                 """));
@@ -418,7 +400,7 @@ class ExtendedOperationsTest {
         client.assignments.replaceSigner("d", "old", preview.documentIds(), "new", "Role change", preview.credits());
         var sent = request("POST", path);
         assertThat(sent.getHeader("X-Api-Key")).isEqualTo("test-key");
-        assertThat(body(sent)).isEqualTo(JSON.readTree("""
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree("""
                 {"document_ids":["d"],"signer_id":"new","reason":"Role change","max_total_credits":0.45}
                 """));
         server.enqueue(new MockResponse().setBody("{\"status\":409,\"message\":\"Changed\"}"));
@@ -443,7 +425,7 @@ class ExtendedOperationsTest {
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatusCode()).isEqualTo(503));
         var sent = request("POST", "/signers/approve?signer-access-code=review");
         assertNoWorkspaceAuth(sent);
-        assertThat(body(sent)).isEqualTo(JSON.readTree("{\"scrolled_to_end\":false}"));
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree("{\"scrolled_to_end\":false}"));
         assertThat(server.getRequestCount()).isEqualTo(3);
     }
 
@@ -510,7 +492,7 @@ class ExtendedOperationsTest {
             assertThat(sent.getRequestUrl().queryParameter("signer-access-code")).isEqualTo("code");
             assertThat(sent.getRequestUrl().queryParameter("scrolled_to_end")).isEqualTo("true");
         }
-        assertThat(body(multi)).isEqualTo(JSON.readTree("{\"document_ids\":[\"d\",\"e\"]}"));
+        assertThat(body(multi)).isEqualTo(MAPPER.readTree("{\"document_ids\":[\"d\",\"e\"]}"));
     }
 
     @Test
@@ -534,7 +516,7 @@ class ExtendedOperationsTest {
         assertThat(client.signerSelf.requestCertifiedCopy("code", "doc").available()).isFalse();
         RecordedRequest copy = request("POST", "/sign/certified-copy?signer-access-code=code");
         assertNoWorkspaceAuth(copy);
-        assertThat(body(copy)).isEqualTo(JSON.readTree("{\"document_id\":\"doc\"}"));
+        assertThat(body(copy)).isEqualTo(MAPPER.readTree("{\"document_id\":\"doc\"}"));
     }
 
     @Test
@@ -554,7 +536,7 @@ class ExtendedOperationsTest {
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatusCode()).isEqualTo(503));
         var sent = request("POST", "/documents/doc/assignments");
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("Invite-A");
-        assertThat(body(sent)).isEqualTo(JSON.readTree("""
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree("""
                 {"method":"virtual","signers":[{"id":"s"}],"require_signature_image":false}
                 """));
         for (String key : List.of("bad\nkey", "   ", "\r\n", "key ", " key", "ch\u00e1ve")) {
@@ -573,12 +555,12 @@ class ExtendedOperationsTest {
         client.documents.estimateCostFromTemplate("t", signers, options, "other");
         var estimate = request("POST", "/accounts/other/templates/t/documents/estimate-cost");
         assertThat(estimate.getHeader("Idempotency-Key")).isNull();
-        assertThat(body(estimate)).isEqualTo(JSON.readTree("""
+        assertThat(body(estimate)).isEqualTo(MAPPER.readTree("""
                 {"signers":[{"role_id":"r","step":1}],"require_signature_image":true}
                 """));
         ok("{\"id\":\"doc\"}");
         client.documents.createFromTemplate("t", signers, options);
-        assertThat(body(request("POST", "/accounts/acc/templates/t/documents"))).isEqualTo(JSON.readTree("""
+        assertThat(body(request("POST", "/accounts/acc/templates/t/documents"))).isEqualTo(MAPPER.readTree("""
                 {"signers":[{"role_id":"r","id":"s","step":1}],"message":"Invitation",
                  "require_signature_image":true}
                 """));
@@ -590,14 +572,14 @@ class ExtendedOperationsTest {
         client.assignments.create("doc", new CreateAssignmentPayload().setMaxTotalCredits(new BigDecimal("1.25"))
                 .setSigners(List.of(SignerRef.of("signer").setEmbedded(true))));
         assertThat(body(request("POST", "/documents/doc/assignments")))
-                .isEqualTo(JSON.readTree("{\"method\":\"virtual\",\"max_total_credits\":1.25,"
+                .isEqualTo(MAPPER.readTree("{\"method\":\"virtual\",\"max_total_credits\":1.25,"
                         + "\"signers\":[{\"id\":\"signer\",\"embedded\":true}]}"));
         ok("{\"total_credits\":2}");
         client.assignments.estimateCost("doc", new CreateAssignmentPayload().setSigners(List.of(
                 new SignerRef().setVerificationMethod("DigitalCertificate"),
                 new SignerRef().setVerificationMethod("DigitalCertificate"))));
         assertThat(body(request("POST", "/documents/doc/assignments/estimate-cost")))
-                .isEqualTo(JSON.readTree("{\"method\":\"virtual\",\"signers\":["
+                .isEqualTo(MAPPER.readTree("{\"method\":\"virtual\",\"signers\":["
                         + "{\"verification_method\":\"DigitalCertificate\"},{\"verification_method\":\"DigitalCertificate\"}]}"));
     }
 
@@ -610,7 +592,7 @@ class ExtendedOperationsTest {
                         .setMaxTotalCredits(new BigDecimal("0.50")));
         var sent = request("POST", "/accounts/acc/templates/template/documents");
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo("template-request");
-        assertThat(body(sent)).isEqualTo(JSON.readTree("{\"signers\":[{\"role_id\":\"role\",\"id\":\"signer\","
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree("{\"signers\":[{\"role_id\":\"role\",\"id\":\"signer\","
                 + "\"embedded\":true,\"sign_as\":\"Buyer\"}],\"team_id\":\"legal\",\"max_total_credits\":0.50}"));
     }
 
@@ -764,7 +746,7 @@ class ExtendedOperationsTest {
         assertThat(saved.toString()).doesNotContain("example@example.com");
         ok(identity);
         assertThat(client.accounts.updateIdentity(saved, "other").taxpayerId()).isEqualTo("sample");
-        assertThat(body(request("PUT", "/accounts/other/customer"))).isEqualTo(JSON.readTree("""
+        assertThat(body(request("PUT", "/accounts/other/customer"))).isEqualTo(MAPPER.readTree("""
                 {"name":"Example","taxpayer_id":"sample","phone_number":"123","email":"example@example.com",
                  "municipal_inscription":"123","state_inscription":"ISENTO","company":"Example Co",
                  "address":{"line1":"First","house_number":"1","neighborhood":"Centre",
@@ -791,26 +773,26 @@ class ExtendedOperationsTest {
         var created = client.teams.create("Legal", null);
         assertThat(created.resource()).isEqualTo("team");
         assertThat(created.updatedAt()).isEqualTo("2026-12-02");
-        assertThat(body(request("POST", base))).isEqualTo(JSON.readTree("{\"name\":\"Legal\"}"));
+        assertThat(body(request("POST", base))).isEqualTo(MAPPER.readTree("{\"name\":\"Legal\"}"));
         ok("[" + team + "]");
         assertThat(client.teams.list()).containsExactly(created);
         request("GET", base);
         ok(team);
         client.teams.update("t", null, "team");
-        assertThat(body(request("PUT", base + "/t"))).isEqualTo(JSON.readTree("{\"visibility\":\"team\"}"));
+        assertThat(body(request("PUT", base + "/t"))).isEqualTo(MAPPER.readTree("{\"visibility\":\"team\"}"));
         ok("{\"team_id\":\"t\"}");
         assertThat(client.teams.moveDocument("d", "t").getTeamId()).isEqualTo("t");
-        assertThat(body(request("PUT", "/documents/d/team"))).isEqualTo(JSON.readTree("{\"team_id\":\"t\"}"));
+        assertThat(body(request("PUT", "/documents/d/team"))).isEqualTo(MAPPER.readTree("{\"team_id\":\"t\"}"));
         ok("{\"team_id\":\"t\"}");
         assertThat(client.teams.moveEnvelope("e", "t").teamId()).isEqualTo("t");
         assertThat(body(request("PUT", "/accounts/acc/envelopes/e/team")))
-                .isEqualTo(JSON.readTree("{\"team_id\":\"t\"}"));
+                .isEqualTo(MAPPER.readTree("{\"team_id\":\"t\"}"));
         ok("{\"documents\":2,\"envelopes\":1,\"templates\":3}");
         var result = client.teams.move("t", null);
         assertThat(result.documents()).isEqualTo(2);
         assertThat(result.envelopes()).isEqualTo(1);
         assertThat(result.templates()).isEqualTo(3);
-        assertThat(body(request("PUT", base + "/t/move"))).isEqualTo(JSON.readTree("{\"team_id\":null}"));
+        assertThat(body(request("PUT", base + "/t/move"))).isEqualTo(MAPPER.readTree("{\"team_id\":null}"));
         for (String destination : new String[]{null, "", "next"}) {
             ok("{\"deleted\":true}");
             assertThat(client.teams.delete("t", destination)).isTrue();
@@ -825,12 +807,12 @@ class ExtendedOperationsTest {
         ok("{\"id\":\"t\",\"team_id\":\"legal\"}");
         assertThat(client.teams.moveTemplate("t", "legal", "other").getTeamId()).isEqualTo("legal");
         assertThat(body(request("PUT", "/accounts/other/templates/t/team")))
-                .isEqualTo(JSON.readTree("{\"team_id\":\"legal\"}"));
+                .isEqualTo(MAPPER.readTree("{\"team_id\":\"legal\"}"));
         for (String clear : new String[]{null, ""}) {
             ok("{\"id\":\"t\",\"team_id\":null}");
             assertThat(client.teams.moveTemplate("t", clear).getTeamId()).isNull();
             assertThat(body(request("PUT", "/accounts/acc/templates/t/team")))
-                    .isEqualTo(JSON.readTree("{\"team_id\":null}"));
+                    .isEqualTo(MAPPER.readTree("{\"team_id\":null}"));
         }
     }
 
@@ -844,7 +826,7 @@ class ExtendedOperationsTest {
         ok("{\"team\":{\"id\":\"t\",\"member_ids\":[\"u\"]},\"credentials\":[" + reach + "]}");
         var added = client.teams.addMembers("t", List.of("u"));
         assertThat(added.team().memberIds()).containsExactly("u");
-        assertThat(body(request("POST", members))).isEqualTo(JSON.readTree("{\"user_ids\":[\"u\"]}"));
+        assertThat(body(request("POST", members))).isEqualTo(MAPPER.readTree("{\"user_ids\":[\"u\"]}"));
         ok(reach);
         var settings = client.teams.getCredentialReach("u");
         assertThat(added.credentials()).containsExactly(settings);
@@ -853,10 +835,10 @@ class ExtendedOperationsTest {
         ok(reach);
         client.teams.setCredentialReach("u", false, Map.of("g", true));
         assertThat(body(request("PUT", access)))
-                .isEqualTo(JSON.readTree("{\"api_key\":false,\"oauth_grants\":{\"g\":true}}"));
+                .isEqualTo(MAPPER.readTree("{\"api_key\":false,\"oauth_grants\":{\"g\":true}}"));
         ok(reach);
         client.teams.setCredentialReach("u", null, Map.of("g", false));
-        assertThat(body(request("PUT", access))).isEqualTo(JSON.readTree("{\"oauth_grants\":{\"g\":false}}"));
+        assertThat(body(request("PUT", access))).isEqualTo(MAPPER.readTree("{\"oauth_grants\":{\"g\":false}}"));
         ok("{\"id\":\"t\",\"member_ids\":[]}");
         assertThat(client.teams.removeMember("t", "u").memberIds()).isEmpty();
         request("DELETE", members + "/u");
@@ -885,7 +867,7 @@ class ExtendedOperationsTest {
         assertThat(sent.getHeader("X-Api-Key")).isNull();
         assertThat(sent.getHeader("Authorization")).isNull();
         assertThat(sent.getHeader("Accept-Language")).isEqualTo("en-US");
-        assertThat(body(sent)).isEqualTo(JSON.readTree("{\"language\":\"en-US\"}"));
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree("{\"language\":\"en-US\"}"));
         ok("{\"language\":\"pt-BR\"}");
         assertThat(client.users.getSelf().getLanguage()).isEqualTo("pt-BR");
         assertThat(request("GET", "/users/self").getHeader("Accept-Language")).isNull();
@@ -953,7 +935,7 @@ class ExtendedOperationsTest {
         request("GET", path);
 
         for (String period : List.of("P3M", "P6M", "P12M", "P24M", "P60M")) {
-            var expected = JSON.createObjectNode().put("period", period);
+            var expected = MAPPER.createObjectNode().put("period", period);
             ok(expected.toString());
             assertThat(client.accounts.setDocumentRetention(period, "other").period()).isEqualTo(period);
             assertThat(body(request("PUT", "/accounts/other/document-retention"))).isEqualTo(expected);
@@ -961,7 +943,7 @@ class ExtendedOperationsTest {
 
         ok("{\"period\":null}");
         assertThat(client.accounts.setDocumentRetention(null).period()).isNull();
-        assertThat(body(request("PUT", path))).isEqualTo(JSON.readTree("{\"period\":null}"));
+        assertThat(body(request("PUT", path))).isEqualTo(MAPPER.readTree("{\"period\":null}"));
         assertThatThrownBy(() -> client.accounts.setDocumentRetention("P1Y"))
                 .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> client.accounts.getDocumentRetention(".."))
@@ -1084,7 +1066,7 @@ class ExtendedOperationsTest {
 
     private void assertKey(RecordedRequest sent, String key, String expected) throws IOException {
         assertThat(sent.getHeader("Idempotency-Key")).isEqualTo(key);
-        assertThat(body(sent)).isEqualTo(JSON.readTree(expected));
+        assertThat(body(sent)).isEqualTo(MAPPER.readTree(expected));
     }
 
     @Test
@@ -1092,15 +1074,15 @@ class ExtendedOperationsTest {
         ok("{\"id\":\"acc\",\"primary_color\":\"0055ff\"}");
         client.accounts.update(new AccountPayload().setPrimaryColor("0055ff").setSecondaryColor(null));
         assertThat(body(request("PUT", "/accounts/acc")))
-                .isEqualTo(JSON.readTree("{\"primary_color\":\"0055ff\",\"secondary_color\":null}"));
+                .isEqualTo(MAPPER.readTree("{\"primary_color\":\"0055ff\",\"secondary_color\":null}"));
 
         ok("{\"id\":\"acc\"}");
         client.accounts.update(new AccountPayload("Acme"));
-        assertThat(body(request("PUT", "/accounts/acc"))).isEqualTo(JSON.readTree("{\"name\":\"Acme\"}"));
+        assertThat(body(request("PUT", "/accounts/acc"))).isEqualTo(MAPPER.readTree("{\"name\":\"Acme\"}"));
 
         ok("{\"id\":\"acc\"}");
         client.accounts.update(new AccountPayload().setPrimaryColor(null));
-        assertThat(body(request("PUT", "/accounts/acc"))).isEqualTo(JSON.readTree("{\"primary_color\":null}"));
+        assertThat(body(request("PUT", "/accounts/acc"))).isEqualTo(MAPPER.readTree("{\"primary_color\":null}"));
     }
 
     @Test
@@ -1167,8 +1149,8 @@ class ExtendedOperationsTest {
 
     private void assertHidden(RecordedRequest sent, boolean count) throws IOException {
         JsonNode body = body(sent);
-        assertThat(body.get("hide_signers")).isEqualTo(JSON.readTree("true"));
-        assertThat(body.get("hide_signer_count")).isEqualTo(JSON.readTree(String.valueOf(count)));
+        assertThat(body.get("hide_signers")).isEqualTo(MAPPER.readTree("true"));
+        assertThat(body.get("hide_signer_count")).isEqualTo(MAPPER.readTree(String.valueOf(count)));
     }
 
     @Test
@@ -1177,7 +1159,7 @@ class ExtendedOperationsTest {
         ok("{}");
         client.assignments.estimateCost("doc", payload);
         assertThat(body(request("POST", "/documents/doc/assignments/estimate-cost")))
-                .isEqualTo(JSON.readTree("{\"method\":\"collect\",\"signers\":[{\"id\":\"signer\"}]}"));
+                .isEqualTo(MAPPER.readTree("{\"method\":\"collect\",\"signers\":[{\"id\":\"signer\"}]}"));
         assertThatThrownBy(() -> client.assignments.create("doc", payload)).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> client.assignments.schedule("doc", payload, "2030-01-01T12:00:00Z"))
                 .isInstanceOf(ValidationException.class);
@@ -1220,11 +1202,11 @@ class ExtendedOperationsTest {
         client.signers.update("signer", new UpdateSignerPayload().setEmail("new@example.com")
                 .setCancelPreviousLinks(true));
         assertThat(body(request("PUT", "/accounts/acc/signers/signer")))
-                .isEqualTo(JSON.readTree("{\"email\":\"new@example.com\",\"cancel_previous_links\":true}"));
+                .isEqualTo(MAPPER.readTree("{\"email\":\"new@example.com\",\"cancel_previous_links\":true}"));
         ok("{\"id\":\"signer\"}");
         client.signers.update("signer", new UpdateSignerPayload().setEmail("new@example.com"));
         assertThat(body(request("PUT", "/accounts/acc/signers/signer")))
-                .isEqualTo(JSON.readTree("{\"email\":\"new@example.com\"}"));
+                .isEqualTo(MAPPER.readTree("{\"email\":\"new@example.com\"}"));
         assertThatThrownBy(() -> client.signers.update("signer",
                 new UpdateSignerPayload().setCancelPreviousLinks(true))).isInstanceOf(ValidationException.class);
     }

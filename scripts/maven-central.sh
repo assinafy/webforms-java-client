@@ -17,7 +17,7 @@ MAVEN_PROFILES="release,central"
 cd "$(dirname "$0")/.."
 mvn_cmd=(${MVN:-./mvnw} --batch-mode --no-transfer-progress)
 
-pom_version="$("${mvn_cmd[@]}" -q -DforceStdout org.apache.maven.plugins:maven-help-plugin:3.5.2:evaluate -Dexpression=project.version)"
+pom_version="$("${mvn_cmd[@]}" -q -DforceStdout help:evaluate -Dexpression=project.version)"
 version="${RELEASE_VERSION:-$pom_version}"
 if [ "$version" != "$pom_version" ]; then
   echo "Release version ${version} does not match the POM version ${pom_version}" >&2
@@ -99,7 +99,7 @@ verify() {
   local repository
   repository="$(mktemp -d)"
   "${mvn_cmd[@]}" -Dmaven.repo.local="$repository" \
-    org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get \
+    dependency:get \
     -Dartifact="com.assinafy:${ARTIFACT_ID}:${version}" -Dtransitive=true
   rm -rf "$repository"
 }
